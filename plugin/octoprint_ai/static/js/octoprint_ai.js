@@ -469,6 +469,10 @@ $(function () {
             });
         };
 
+        self.sendToSlicer = function () {
+            $(document).trigger("aip:slice", self.approved() ? [self.project().id, self.version().number] : []);
+        };
+
         self.approve = function () {
             var number = self.version().number;
             var id = self.project().id;

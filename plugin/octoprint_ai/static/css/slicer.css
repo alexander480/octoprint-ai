@@ -1,0 +1,24 @@
+.aips { padding-top: 10px; overflow-wrap: anywhere; }
+.aips fieldset { min-width: 0; }
+.aips .aips-job { background: rgba(0,129,160,.065); border: 1px solid rgba(0,129,160,.35); border-radius: 6px; padding: 12px; margin-bottom: 16px; }
+.aips .aips-job p { margin: 8px 0 0; }
+.aips .aips-status { padding: 8px 0; }
+.aips .aips-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.aips .aips-row > label, .aips .aips-row > input[type=search], .aips-result > div { flex: 1 1 175px; }
+.aips .aips-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(235px,100%),1fr)); gap: 10px 14px; margin: 10px 0; }
+.aips label { min-width: 0; margin: 0; font-weight: 600; }
+.aips select, .aips input:not([type=checkbox]) { box-sizing: border-box; width: 100%; margin: 0; height: 30px; }
+.aips label > select, .aips label > input { display: block; margin-top: 3px; }
+.aips .muted, .aips details p { margin: 6px 0 12px; font-size: .92em; }
+.aips .aips-tools, .aips .aips-result { border-top: 1px solid rgba(127,127,127,.28); padding: 14px 0 4px; margin-top: 12px; align-items: center; }
+.aips .aips-tools .btn.active { color: white; background: #146c80; text-shadow: none; }
+.aips summary { cursor: pointer; font-weight: bold; padding: 8px; }
+.aips .aips-group { margin-top: 8px; }
+.aips .aips-group summary { background: rgba(127,127,127,.1); border-radius: 4px; }
+.aips .aips-setting { display: grid; grid-template-columns: minmax(0,1fr) 30px; align-items: center; padding: 6px 0 6px 10px; border-bottom: 1px solid rgba(127,127,127,.15); }
+.aips .aips-setting label { display: grid; grid-template-columns: 1fr minmax(80px,28%) 44px; gap: 6px; align-items: center; font-weight: normal; }
+.aips .aips-setting label > * { margin: 0; }
+.aips .aips-setting label select { grid-column: 2/4; }
+.aips .aips-setting label input { text-align: right; justify-self: end; }
+.aips .aips-setting button { padding: 0; }
+.aips .aips-changed { box-shadow: inset 3px 0 #1792a9; }
