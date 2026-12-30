@@ -271,7 +271,7 @@ class OctoPrintAIPlugin(
         instructions = self._filled_prompt(printer)
         message = pipeline.first_message(prompt, clarifications, base and base["code"])
 
-        def work(progress):
+        def work(progress, begin_save):
             result = pipeline.generate(
                 ask=lambda messages: client.design(model, instructions, messages),
                 build=lambda code, size, parts: self._worker.build(
@@ -282,8 +282,8 @@ class OctoPrintAIPlugin(
             )
             if "question" in result:
                 return result
-            progress("Saving")
             design = result["design"]
+            begin_save()
             saved, number = self._store.add_version(
                 stl=result["stl"],
                 code=design["code"],
@@ -313,11 +313,11 @@ class OctoPrintAIPlugin(
         code = scad.change_parameters(base["code"], values)
         printer = self._printer_limits()
 
-        def work(progress):
+        def work(progress, begin_save):
             progress("Rebuilding with the new sizes")
             stl, report = self._worker.build(code, printer["bed"], None, base["part_count"])
-            progress("Saving")
             changed = ", ".join(f"{name} = {float(value):g}" for name, value in values.items())
+            begin_save()
             _, new_number = self._store.add_version(
                 stl=stl,
                 code=code,

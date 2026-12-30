@@ -63,7 +63,7 @@
             <div class="aip-progress" role="status" data-bind="visible: busy">
                 <strong data-bind="text: progress"></strong>
                 <span data-bind="text: seconds() + ' s'"></span>
-                <button type="button" class="btn btn-small" data-bind="click: cancel">Cancel</button>
+                <button type="button" class="btn btn-small" data-bind="click: cancel, enable: jobState() === 'running'">Cancel</button>
             </div>
         </div>
 

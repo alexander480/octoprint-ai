@@ -54,6 +54,7 @@ $(function () {
 
         // Work in progress
         self.jobId = ko.observable(null);
+        self.jobState = ko.observable(null);
         self.progress = ko.observable("");
         self.seconds = ko.observable(0);
         self.recordingFor = ko.observable(null);
@@ -240,6 +241,7 @@ $(function () {
             self.progress("Starting");
             self.seconds(0);
             self.jobId("starting");
+            self.jobState(null);
             var begin = Date.now();
             var clock = setInterval(function () {
                 self.seconds(Math.round((Date.now() - begin) / 1000));
@@ -247,6 +249,7 @@ $(function () {
             function finish() {
                 clearInterval(clock);
                 self.jobId(null);
+                self.jobState(null);
             }
 
             started.fail(function (xhr) {
@@ -260,7 +263,8 @@ $(function () {
                     send("GET", "jobs/" + reply.job)
                         .done(function (job) {
                             misses = 0;
-                            if (job.state === "running") {
+                            self.jobState(job.state);
+                            if (["running", "cancelling", "saving"].includes(job.state)) {
                                 self.progress(job.progress);
                                 setTimeout(poll, 1000);
                                 return;
@@ -292,9 +296,8 @@ $(function () {
         };
 
         self.cancel = function () {
-            if (self.jobId() && self.jobId() !== "starting") {
-                self.progress("Cancelling");
-                send("POST", "jobs/" + self.jobId() + "/cancel", {});
+            if (self.jobState() === "running") {
+                send("POST", "jobs/" + self.jobId() + "/cancel", {}).fail(showError);
             }
         };
 

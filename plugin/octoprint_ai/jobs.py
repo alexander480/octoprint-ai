@@ -3,6 +3,8 @@
 import threading
 import uuid
 
+ACTIVE_STATES = ("running", "cancelling", "saving")
+
 
 class Busy(Exception):
     pass
@@ -20,10 +22,10 @@ class Jobs:
         self._job = None
 
     def start(self, work):
-        """work(progress) returns the result. progress(text) raises Cancelled after a cancel."""
+        """Run work(progress, begin_save). Both callbacks check for cancellation."""
         with self._lock:
-            if self._job and self._job["state"] == "running":
-                raise Busy("Another part is being made. Wait for it to finish or cancel it.")
+            if self._job and self._job["state"] in ACTIVE_STATES:
+                raise Busy("Another part is being made. Wait for it to finish.")
             job = {
                 "id": uuid.uuid4().hex,
                 "state": "running",
@@ -38,20 +40,25 @@ class Jobs:
     def _run(self, job, work):
         def progress(text):
             with self._lock:
-                if job["state"] != "running":
+                if job["state"] == "cancelling":
                     raise Cancelled()
                 job["progress"] = text
 
+        def begin_save():
+            with self._lock:
+                if job["state"] == "cancelling":
+                    raise Cancelled()
+                job.update(state="saving", progress="Saving")
+
         try:
-            result = work(progress)
+            result = work(progress, begin_save)
             update = {"state": "done", "result": result}
         except Cancelled:
-            return
+            update = {"state": "cancelled"}
         except Exception as e:
             update = {"state": "failed", "error": self._explain(e)}
         with self._lock:
-            if job["state"] == "running":
-                job.update(update)
+            job.update({"state": "cancelled"} if job["state"] == "cancelling" else update)
 
     def get(self, job_id):
         with self._lock:
@@ -60,4 +67,4 @@ class Jobs:
     def cancel(self, job_id):
         with self._lock:
             if self._job and self._job["id"] == job_id and self._job["state"] == "running":
-                self._job["state"] = "cancelled"
+                self._job.update(state="cancelling", progress="Cancelling")

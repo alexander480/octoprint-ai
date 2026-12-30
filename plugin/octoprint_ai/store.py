@@ -73,7 +73,7 @@ class Store:
             **_read_json(path, "version.json"),
             "prompt": _read(path, "prompt.txt").decode("utf-8"),
             "code": _read(path, "model.scad").decode("utf-8"),
-            "report": _read_json(path, "report.json"),
+            "report": _read_report(path),
         }
 
     def file(self, project_id, number, name):
@@ -109,7 +109,7 @@ class Store:
         """Raises ValueError if the version did not pass its checks."""
         with self._lock:
             path = self._version_path(project_id, number)
-            if not _read_json(path, "report.json").get("passed"):
+            if not _read_report(path).get("passed"):
                 raise ValueError("This version did not pass its checks, so it cannot be approved.")
             details = _read_json(path, "version.json")
             details["approved"] = time.time()
@@ -138,6 +138,21 @@ def _write(path, name, data):
 
 def _read_json(path, name):
     return json.loads(_read(path, name))
+
+
+def _read_report(path):
+    report = _read_json(path, "report.json")
+    # Older reports treated below-bed geometry as a warning and recorded Z only as text.
+    for check in report["checks"]:
+        if (
+            check["key"] == "on_bed"
+            and not check["ok"]
+            and not check["blocking"]
+            and check["detail"].startswith("Lowest point is at z = -")
+        ):
+            check["blocking"] = True
+            report["passed"] = False
+    return report
 
 
 def _write_json(path, name, data):

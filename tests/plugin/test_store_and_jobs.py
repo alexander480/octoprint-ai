@@ -35,6 +35,19 @@ def test_approval_is_per_version_and_needs_passed_checks(tmp_path):
     assert store.version(project, 2)["approved"] is None
 
 
+def test_legacy_below_bed_warning_blocks_approval(tmp_path):
+    store = Store(str(tmp_path))
+    check = {
+        "key": "on_bed", "ok": False, "blocking": False, "detail": "Lowest point is at z = -1.00 mm"
+    }
+    project, version = store.add_version(
+        b"stl", "cube(1);", {"passed": True, "checks": [check]}, "a cube", {"title": "Cube"}
+    )
+    assert not store.version(project, version)["report"]["passed"]
+    with pytest.raises(ValueError, match="did not pass"):
+        store.approve(project, version)
+
+
 def test_paths_cannot_leave_the_folder(tmp_path):
     store = Store(str(tmp_path / "projects"))
     project, _ = add(store)
@@ -65,9 +78,9 @@ def wait(jobs, job, state):
 
 def test_job_result_and_error():
     jobs = Jobs(explain=lambda e: f"explained {e}")
-    assert wait(jobs, jobs.start(lambda progress: 5), "done")["result"] == 5
+    assert wait(jobs, jobs.start(lambda progress, begin_save: 5), "done")["result"] == 5
 
-    def fail(progress):
+    def fail(progress, begin_save):
         raise RuntimeError("x")
 
     assert wait(jobs, jobs.start(fail), "failed")["error"] == "explained x"
@@ -80,10 +93,10 @@ def test_one_job_at_a_time_and_cancel_stops_before_saving():
     finished = threading.Event()
     saved = []
 
-    def work(progress):
+    def work(progress, begin_save):
         try:
             go.wait(5)
-            progress("Saving")
+            begin_save()
             saved.append(1)
         finally:
             finished.set()
@@ -92,7 +105,36 @@ def test_one_job_at_a_time_and_cancel_stops_before_saving():
     with pytest.raises(Busy):
         jobs.start(work)
     jobs.cancel(job)
+    assert jobs.get(job)["state"] == "cancelling"
+    with pytest.raises(Busy):
+        jobs.start(work)
     go.set()
     assert finished.wait(5)
     assert saved == []
-    assert jobs.get(job)["state"] == "cancelled"
+    wait(jobs, job, "cancelled")
+
+
+def test_cancellation_does_not_interrupt_an_in_progress_save(tmp_path):
+    store = Store(str(tmp_path))
+    jobs = Jobs(explain=str)
+    saving = threading.Event()
+    finish_save = threading.Event()
+
+    def work(progress, begin_save):
+        begin_save()
+        saving.set()
+        assert finish_save.wait(5)
+        return add(store)
+
+    job = jobs.start(work)
+    try:
+        assert saving.wait(5)
+        jobs.cancel(job)
+        assert jobs.get(job)["state"] == "saving"
+        with pytest.raises(Busy):
+            jobs.start(work)
+    finally:
+        finish_save.set()
+
+    project, version = wait(jobs, job, "done")["result"]
+    assert store.version(project, version)["code"] == "cube(1);"

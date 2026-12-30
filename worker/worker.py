@@ -83,14 +83,17 @@ def _check(key, label, ok, detail, blocking=True):
     return {"key": key, "label": label, "ok": bool(ok), "blocking": blocking, "detail": detail}
 
 
-def _fits(size, bed):
-    """The part may be turned 90 degrees on the bed."""
-    x, y, z = size
+def _fits(mesh, bed):
+    """Check the centered footprint, allowing a quarter turn on rectangular beds."""
+    x, y, z = mesh.extents
     tolerance = 0.01
     if z > bed["z"] + tolerance:
         return False
     if bed.get("round"):
-        return math.hypot(x, y) <= bed["x"] + tolerance
+        center = mesh.bounds[:, :2].mean(axis=0)
+        footprint = mesh.vertices[:, :2] - center
+        radius = (bed["x"] + tolerance) / 2
+        return bool((footprint ** 2).sum(axis=1).max() <= radius ** 2)
     return any(
         a <= bed["x"] + tolerance and b <= bed["y"] + tolerance for a, b in ((x, y), (y, x))
     )
@@ -105,6 +108,7 @@ def inspect(stl, bed, expected_size=None, part_count=1):
     # An enclosed hollow is a separate surface with negative volume, not a loose part.
     parts = sum(1 for p in mesh.split(only_watertight=False) if not p.is_watertight or p.volume > 0)
     bottom = float(mesh.bounds[0][2])
+    below_bed = bottom < -0.05
     size_text = " x ".join(f"{v:.1f}" for v in size)
 
     checks = [
@@ -123,15 +127,15 @@ def inspect(stl, bed, expected_size=None, part_count=1):
         _check(
             "fits",
             "Fits the printer",
-            _fits(size, bed),
+            _fits(mesh, bed),
             f"{size_text} mm in a {bed['x']:g} x {bed['y']:g} x {bed['z']:g} mm build volume",
         ),
         _check(
             "on_bed",
             "Sits on the bed",
-            abs(bottom) < 0.05,
+            abs(bottom) <= 0.05,
             f"Lowest point is at z = {bottom:.2f} mm",
-            blocking=False,
+            blocking=below_bed,
         ),
     ]
     if expected_size:

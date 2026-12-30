@@ -49,8 +49,25 @@ def test_too_big_for_the_bed_fails():
 
 
 def test_part_may_be_turned_on_the_bed():
-    assert worker._fits([100, 250, 10], {"x": 250, "y": 100, "z": 50})
-    assert not worker._fits([10, 10, 60], {"x": 250, "y": 100, "z": 50})
+    bed = {"x": 250, "y": 100, "z": 50}
+    assert check(build("cube([100,250,10]);", bed=bed), "fits")["ok"]
+    assert not check(build("cube([10,10,60]);", bed=bed), "fits")["ok"]
+
+
+def test_round_bed_checks_the_centered_mesh_footprint():
+    bed = {"x": 100, "y": 100, "z": 50, "round": True}
+    disk = build("translate([25,-50,0]) cylinder(d=90,h=10,$fn=120);", bed=bed)
+    square = build("cube([90,90,10]);", bed=bed)
+    assert disk["report"]["passed"]
+    assert not check(square, "fits")["ok"]
+
+
+@pytest.mark.parametrize("bottom", [-10, -1])
+def test_geometry_below_the_bed_blocks_approval(bottom):
+    result = build(f"translate([0,0,{bottom}]) cube(5);")
+    assert not result["report"]["passed"]
+    assert not check(result, "on_bed")["ok"]
+    assert check(result, "on_bed")["blocking"]
 
 
 def test_floating_and_wrong_size_only_warn():
