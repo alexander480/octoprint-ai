@@ -83,7 +83,7 @@
         <textarea id="aip_answer" rows="2" maxlength="4000" data-bind="textInput: answer, disable: busy"></textarea>
         <label class="checkbox aip-assembly-choice"><input type="checkbox" data-bind="checked: allowAssembly, disable: busy"> Allow extra parts or assembly</label>
         <div class="aip-actions">
-            <button type="submit" class="btn btn-primary" data-bind="enable: answer().trim() && ready()">Answer and continue</button>
+            <button type="submit" class="btn btn-primary" data-bind="enable: canAnswer">Answer and continue</button>
             <button type="button" class="btn" data-bind="click: dropQuestion, disable: busy">Drop this request</button>
         </div>
     </form>

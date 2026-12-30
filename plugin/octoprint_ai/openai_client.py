@@ -41,6 +41,12 @@ DESIGN_SCHEMA = {
 }
 
 # The model list also holds speech, image and search models, which cannot write CAD code.
+# "Nothing needed" written as a list entry instead of an empty list.
+_NOTHING = re.compile(
+    r"(none|n/?a|nothing|not applicable|no (assembly|hardware|adhesives?|supplies|extra parts))"
+    r"( (is |are )?(needed|required))?\.?",
+    re.IGNORECASE,
+)
 _TEXT_MODEL = re.compile(r"^(gpt-|o\d|chatgpt-)")
 _OTHER_MODEL = re.compile(
     r"audio|realtime|transcribe|tts|image|search|embedding|moderation|instruct|live|whisper"
@@ -58,6 +64,9 @@ AUDIO_EXTENSIONS = {
 class OpenAIError(Exception):
     """The message is written for the user and never contains the key."""
 
+    # True when OpenAI may still charge for a request that got no answer.
+    cost_unknown = False
+
 
 class OpenAIClient:
     def __init__(self, api_key, base_url=DEFAULT_BASE_URL, session=None):
@@ -71,25 +80,26 @@ class OpenAIClient:
         return [i for i in ids if _TEXT_MODEL.search(i) and not _OTHER_MODEL.search(i)]
 
     def design(self, model, instructions, messages, record_usage=None):
-        reply = self._request(
-            "POST",
-            "/responses",
-            timeout=300,
-            json={
-                "model": model,
-                "instructions": instructions,
-                "input": messages,
-                "store": False,
-                "text": {
-                    "format": {
-                        "type": "json_schema",
-                        "name": "printable_part",
-                        "strict": True,
-                        "schema": DESIGN_SCHEMA,
-                    }
-                },
+        request = {
+            "model": model,
+            "instructions": instructions,
+            "input": messages,
+            "store": False,
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": "printable_part",
+                    "strict": True,
+                    "schema": DESIGN_SCHEMA,
+                }
             },
-        )
+        }
+        try:
+            reply = self._request("POST", "/responses", timeout=300, json=request)
+        except OpenAIError as e:
+            if record_usage and e.cost_unknown:
+                record_usage(model, None)
+            raise
         if record_usage:
             record_usage(reply.get("model") or model, reply.get("usage"))
         return parse_design(reply)
@@ -116,10 +126,16 @@ class OpenAIClient:
                 timeout=(10, timeout),
                 **kwargs,
             )
-        except requests.Timeout:
-            raise OpenAIError("OpenAI took too long to answer. Try again.") from None
-        except (requests.RequestException, UnicodeError):
-            raise OpenAIError("Could not reach OpenAI. Check the internet connection.") from None
+        except (requests.RequestException, UnicodeError) as e:
+            error = OpenAIError(
+                "OpenAI took too long to answer. Try again."
+                if isinstance(e, requests.Timeout)
+                else "Could not reach OpenAI. Check the internet connection."
+            )
+            error.cost_unknown = isinstance(e, requests.RequestException) and not isinstance(
+                e, requests.ConnectTimeout
+            )
+            raise error from None
 
         try:
             body = response.json()
@@ -162,19 +178,22 @@ def parse_design(reply):
     try:
         design = json.loads(text)
         size = design["expected_size_mm"]
+        title = str(design["title"]).strip()[:80] or "Untitled part"
         parsed = {
             "status": design["status"],
             "question": str(design["question"]).strip(),
-            "title": str(design["title"]).strip()[:80] or "Untitled part",
-            "summary": design["summary"].strip(),
+            "title": title,
+            "summary": design["summary"].strip() or title,
             "assumptions": [str(a) for a in design["assumptions"]],
-            "assembly_requirements": [item.strip() for item in design["assembly_requirements"] if item.strip()],
+            "assembly_requirements": [
+                item.strip()
+                for item in design["assembly_requirements"]
+                if item.strip() and not _NOTHING.fullmatch(item.strip())
+            ],
             "expected_size": [float(size[axis]) for axis in "xyz"],
             "part_count": int(design["part_count"]),
             "code": str(design["code"]),
         }
-        if parsed["status"] == "ready" and not parsed["summary"]:
-            raise ValueError("A ready design requires a description")
     except (ValueError, KeyError, TypeError, AttributeError):
         raise OpenAIError("The model's answer was not in the expected format. Try again.") from None
     return parsed

@@ -78,10 +78,32 @@ def test_refusal_and_cut_off_answers():
     assert recorded == [("m", usage)]
 
 
-def test_ready_design_requires_an_updated_description():
+def test_blank_description_does_not_lose_the_design():
     c, _ = client(body=message(json.dumps({**DESIGN, "summary": " "})))
-    with pytest.raises(OpenAIError, match="expected format"):
-        c.design("m", "", [])
+    assert c.design("m", "", [])["summary"] == "Box"
+
+
+def test_nothing_needed_is_not_an_assembly_requirement():
+    items = ["None", "n/a", "No assembly required.", " ", "Two M3 screws", "No. 6 screws"]
+    c, _ = client(body=message(json.dumps({**DESIGN, "assembly_requirements": items})))
+    assert c.design("m", "", [])["assembly_requirements"] == ["Two M3 screws", "No. 6 screws"]
+
+
+@pytest.mark.parametrize(
+    "reply,recorded",
+    [
+        ({"error": requests.ReadTimeout()}, [("m", None)]),
+        ({"error": requests.ConnectionError()}, [("m", None)]),
+        ({"error": requests.ConnectTimeout()}, []),
+        ({"status": 401, "body": {}}, []),
+    ],
+)
+def test_unanswered_requests_make_the_cost_unknown(reply, recorded):
+    c, _ = client(**reply)
+    seen = []
+    with pytest.raises(OpenAIError):
+        c.design("m", "", [], lambda model, usage: seen.append((model, usage)))
+    assert seen == recorded
 
 
 @pytest.mark.parametrize(

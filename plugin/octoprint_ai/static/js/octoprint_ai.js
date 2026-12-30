@@ -11,6 +11,7 @@ $(function () {
 
     function usageText(usage) {
         if (!usage) return "Usage unavailable";
+        if (!usage.responses) return "";
         var tokens = (usage.input_tokens + usage.output_tokens).toLocaleString();
         if (!usage.complete) return tokens + " reported tokens · total cost unavailable";
         if (usage.estimated_usd === null) return tokens + " tokens · cost unavailable";
@@ -120,6 +121,13 @@ $(function () {
         });
         self.canChange = ko.pureComputed(function () {
             return self.ready() && !!self.change().trim() && !!self.version();
+        });
+        /** Ticking the box under a question is an answer by itself. */
+        self.justAllowed = ko.pureComputed(function () {
+            return !!self.question() && self.allowAssembly() && !self.request.allow_assembly;
+        });
+        self.canAnswer = ko.pureComputed(function () {
+            return self.ready() && (!!self.answer().trim() || self.justAllowed());
         });
         self.sizesChanged = ko.pureComputed(function () {
             return self.sizes().some(function (s) {
@@ -253,10 +261,10 @@ $(function () {
         };
 
         self.sendAnswer = function () {
-            if (!self.answer().trim() || !self.ready()) return;
+            if (!self.canAnswer()) return;
             self.request.clarifications.push({
                 question: self.question(),
-                answer: self.answer().trim()
+                answer: self.answer().trim() || "Extra parts and assembly are allowed."
             });
             self.request.model = self.model();
             self.startGenerate();
@@ -394,12 +402,15 @@ $(function () {
         self.showVersion = function (version, keepView) {
             if (!version) return;
             self.version(version);
-            // Edits keep what was allowed for this version. An open question keeps its own choice.
-            if (!self.question()) {
+            // Edits start with what was allowed for this version. A drafted change or an open
+            // question keeps its own choice. Versions from before this setting allow everything,
+            // because nothing says what they need.
+            if (!self.question() && !self.change().trim()) {
                 self.allowAssembly(
                     typeof version.allow_assembly === "boolean"
                         ? version.allow_assembly
-                        : (version.assembly_requirements || []).length > 0
+                        : !Array.isArray(version.assembly_requirements)
+                            || version.assembly_requirements.length > 0
                 );
             }
             self.sizes(version.parameters.map(numericControl));
@@ -552,6 +563,12 @@ $(function () {
         self.promptText = ko.observable("");
         self.defaultPrompt = ko.observable("");
         self.promptMessage = ko.observable("");
+        self.missingNames = ko.pureComputed(function () {
+            if (!self.promptText()) return "";
+            return ["{assembly_allowed}", "{scale_percent}"].filter(function (name) {
+                return !self.promptText().includes(name);
+            }).join(" and ");
+        });
 
         self.saveKey = function () {
             self.keyMessage("");
