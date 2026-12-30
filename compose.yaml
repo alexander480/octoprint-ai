@@ -2,9 +2,16 @@ name: octoprint-ai
 
 services:
   octoprint:
-    image: ghcr.io/octoprint/octoprint:2.0.3-python3.13@sha256:36f531b2814edcf49583592a08e0994147a0df2bd9cfcfe3f3579273113b384d
+    image: &octoprint-image ghcr.io/octoprint/octoprint:2.0.3-python3.13@sha256:36f531b2814edcf49583592a08e0994147a0df2bd9cfcfe3f3579273113b384d
     ports:
       - "127.0.0.1:${OCTOPRINT_PORT:-8088}:80"
+    environment:
+      AI_WORKER_URL: http://worker:8000
+    networks:
+      - default
+      - worker
+    depends_on:
+      - worker
     volumes:
       - octoprint-data:/octoprint
       - type: bind
@@ -12,6 +19,50 @@ services:
         target: /octoprint/octoprint/plugins
         bind:
           create_host_path: false
+
+  # Runs AI-written CAD code: no internet, no API key, no project files.
+  worker:
+    build: &worker-build
+      context: .
+      dockerfile: worker/Dockerfile
+      target: worker
+    restart: unless-stopped
+    networks:
+      - worker
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1536m
+    pids_limit: 128
+    cpus: 2
+
+  plugin-tests:
+    profiles: [test]
+    build:
+      context: tests/plugin
+      args:
+        OCTOPRINT_IMAGE: *octoprint-image
+    network_mode: none
+    volumes:
+      - ./plugin:/work/plugin:ro
+      - ./tests/plugin:/work/tests:ro
+
+  worker-tests:
+    profiles: [test]
+    build:
+      <<: *worker-build
+      target: test
+    network_mode: none
+    volumes:
+      - ./tests/worker:/tests:ro
+
+networks:
+  worker:
+    internal: true
 
 volumes:
   octoprint-data:
