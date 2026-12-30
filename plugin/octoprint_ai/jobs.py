@@ -20,8 +20,9 @@ class Jobs:
         self._explain = explain
         self._lock = threading.Lock()
         self._job = None
+        self._usage = None
 
-    def start(self, work):
+    def start(self, work, usage=None):
         """Run work(progress, begin_save). Both callbacks check for cancellation."""
         with self._lock:
             if self._job and self._job["state"] in ACTIVE_STATES:
@@ -34,6 +35,7 @@ class Jobs:
                 "error": None,
             }
             self._job = job
+            self._usage = usage
         threading.Thread(target=self._run, args=(job, work), daemon=True).start()
         return job["id"]
 
@@ -62,7 +64,12 @@ class Jobs:
 
     def get(self, job_id):
         with self._lock:
-            return dict(self._job) if self._job and self._job["id"] == job_id else None
+            if not self._job or self._job["id"] != job_id:
+                return None
+            job = dict(self._job)
+            if self._usage:
+                job["usage"] = self._usage()
+            return job
 
     def cancel(self, job_id):
         with self._lock:

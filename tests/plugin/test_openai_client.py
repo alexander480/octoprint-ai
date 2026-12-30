@@ -11,6 +11,7 @@ DESIGN = {
     "title": "Box",
     "summary": "A box.",
     "assumptions": ["Walls are 2 mm"],
+    "assembly_requirements": [],
     "expected_size_mm": {"x": 10, "y": 20, "z": 30},
     "part_count": 1,
     "code": "cube([10,20,30]);",
@@ -69,9 +70,40 @@ def test_refusal_and_cut_off_answers():
     )
     with pytest.raises(OpenAIError, match="declined"):
         c.design("m", "", [])
-    c, _ = client(body={"status": "incomplete", "output": []})
+    usage = {"input_tokens": 9, "output_tokens": 16}
+    c, _ = client(body={"status": "incomplete", "output": [], "usage": usage})
+    recorded = []
     with pytest.raises(OpenAIError, match="cut off"):
-        c.design("m", "", [])
+        c.design("m", "", [], lambda model, counts: recorded.append((model, counts)))
+    assert recorded == [("m", usage)]
+
+
+def test_blank_description_does_not_lose_the_design():
+    c, _ = client(body=message(json.dumps({**DESIGN, "summary": " "})))
+    assert c.design("m", "", [])["summary"] == "Box"
+
+
+def test_nothing_needed_is_not_an_assembly_requirement():
+    items = ["None", "n/a", "No assembly required.", " ", "Two M3 screws", "No. 6 screws"]
+    c, _ = client(body=message(json.dumps({**DESIGN, "assembly_requirements": items})))
+    assert c.design("m", "", [])["assembly_requirements"] == ["Two M3 screws", "No. 6 screws"]
+
+
+@pytest.mark.parametrize(
+    "reply,recorded",
+    [
+        ({"error": requests.ReadTimeout()}, [("m", None)]),
+        ({"error": requests.ConnectionError()}, [("m", None)]),
+        ({"error": requests.ConnectTimeout()}, []),
+        ({"status": 401, "body": {}}, []),
+    ],
+)
+def test_unanswered_requests_make_the_cost_unknown(reply, recorded):
+    c, _ = client(**reply)
+    seen = []
+    with pytest.raises(OpenAIError):
+        c.design("m", "", [], lambda model, usage: seen.append((model, usage)))
+    assert seen == recorded
 
 
 @pytest.mark.parametrize(

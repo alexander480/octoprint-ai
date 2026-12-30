@@ -9,6 +9,42 @@ $(function () {
         return "OctoPrint did not answer. Check that it is running and try again.";
     }
 
+    function usageText(usage) {
+        if (!usage) return "Usage unavailable";
+        if (!usage.responses) return "";
+        var tokens = (usage.input_tokens + usage.output_tokens).toLocaleString();
+        if (!usage.complete) return tokens + " reported tokens · total cost unavailable";
+        if (usage.estimated_usd === null) return tokens + " tokens · cost unavailable";
+        var dollars = usage.estimated_usd;
+        var estimate = dollars > 0 && dollars < 0.000001 ? "<$0.000001" : "$" + dollars.toFixed(dollars < 0.01 ? 6 : 4);
+        return "Estimated " + estimate + " USD · " + tokens + " tokens";
+    }
+
+    function numericControl(p) {
+        var value = ko.observable(p.value);
+        var span = Math.max(Math.ceil(Math.abs(p.value) / 2), 1);
+        var configured = Number.isFinite(p.min) && Number.isFinite(p.max) && p.min < p.max;
+        var min = Math.min(p.value, configured ? p.min : p.value - span);
+        var max = Math.max(p.value, configured ? p.max : p.value + span);
+        function valid() {
+            var number = Number(value());
+            return String(value()).trim() !== "" && Number.isFinite(number)
+                && (p.isScale ? number >= 1 && number <= 1000 : Math.abs(number) <= 100000);
+        }
+        return Object.assign({}, p, {
+            value: value,
+            isChanged: ko.pureComputed(function () { return valid() && Number(value()) !== p.value; }),
+            isValid: ko.pureComputed(valid),
+            slider: ko.pureComputed({
+                read: function () { return valid() ? Math.min(max, Math.max(min, Number(value()))) : p.value; },
+                write: function (next) { value(next); }
+            }),
+            min: min,
+            max: max,
+            step: p.isScale ? 1 : p.step
+        });
+    }
+
     function AIPrintViewModel(parameters) {
         var self = this;
         self.loginState = parameters[0];
@@ -39,16 +75,30 @@ $(function () {
         self.prompt = ko.observable("");
         self.change = ko.observable("");
         self.question = ko.observable("");
+        self.questionParts = ko.observableArray([]);
+        self.allowAssembly = ko.observable(false);
+        self.lastUsage = ko.observable("");
         self.answer = ko.observable("");
         self.project = ko.observable(null);
         self.version = ko.observable(null);
         self.sizes = ko.observableArray([]);
+        self.scale = ko.observable(numericControl({isScale: true, value: 100, min: 1, max: 1000}));
+        self.sizeGroups = ko.pureComputed(function () {
+            return [
+                ["overall", "Overall dimensions"],
+                ["structure", "Walls and supports"],
+                ["fit", "Holes and clearances"],
+                ["details", "Other details"]
+            ].map(function (group) {
+                return {title: group[1], fields: self.sizes().filter(function (size) { return size.group === group[0]; })};
+            }).filter(function (group) { return group.fields.length; });
+        });
         self.recent = ko.observableArray([]);
         self.viewerError = ko.observable("");
         self.error = ko.observable("");
         self.examples = [
             "A phone stand, 80 mm wide, tilted back 20 degrees",
-            "A wall hook for a coat with two 4 mm screw holes",
+            "A coat hook that hangs over a 40 mm thick door",
             "A 60 x 40 x 25 mm box with a lid that slides on"
         ];
 
@@ -72,6 +122,13 @@ $(function () {
         self.canChange = ko.pureComputed(function () {
             return self.ready() && !!self.change().trim() && !!self.version();
         });
+        /** Ticking the box under a question is an answer by itself. */
+        self.justAllowed = ko.pureComputed(function () {
+            return !!self.question() && self.allowAssembly() && !self.request.allow_assembly;
+        });
+        self.canAnswer = ko.pureComputed(function () {
+            return self.ready() && (!!self.answer().trim() || self.justAllowed());
+        });
         self.sizesChanged = ko.pureComputed(function () {
             return self.sizes().some(function (s) {
                 return s.isChanged();
@@ -83,7 +140,13 @@ $(function () {
             });
         });
         self.canRebuild = ko.pureComputed(function () {
-            return self.workerUp() && !self.busy() && self.sizesChanged() && self.sizesValid();
+            return self.workerUp() && !self.busy() && self.sizesValid() && self.scale().isValid()
+                && (self.sizesChanged() || self.scale().isChanged());
+        });
+        self.versionCost = ko.pureComputed(function () {
+            var version = self.version();
+            if (!version) return "";
+            return version.source === "sizes" ? "$0 USD · local rebuild" : usageText(version.usage);
         });
         self.passed = ko.pureComputed(function () {
             return !!self.version() && self.version().report.passed;
@@ -198,10 +261,10 @@ $(function () {
         };
 
         self.sendAnswer = function () {
-            if (!self.answer().trim() || !self.ready()) return;
+            if (!self.canAnswer()) return;
             self.request.clarifications.push({
                 question: self.question(),
-                answer: self.answer().trim()
+                answer: self.answer().trim() || "Extra parts and assembly are allowed."
             });
             self.request.model = self.model();
             self.startGenerate();
@@ -210,10 +273,12 @@ $(function () {
         self.dropQuestion = function () {
             self.question("");
             self.answer("");
+            self.questionParts([]);
         };
 
         self.startGenerate = function () {
             var isEdit = !!self.request.project;
+            self.request.allow_assembly = self.allowAssembly();
             self.follow(send("POST", "generate", self.request), function () {
                 if (isEdit) self.change("");
                 else self.prompt("");
@@ -230,7 +295,7 @@ $(function () {
                 send(
                     "POST",
                     "projects/" + self.project().id + "/versions/" + self.version().number + "/parameters",
-                    {values: values}
+                    {values: values, scale_percent: Number(self.scale().value())}
                 )
             );
         };
@@ -238,6 +303,7 @@ $(function () {
         /** Waits for a background task and opens the version it made. */
         self.follow = function (started, onSaved) {
             self.error("");
+            self.lastUsage("");
             self.progress("Starting");
             self.seconds(0);
             self.jobId("starting");
@@ -271,10 +337,14 @@ $(function () {
                             }
                             finish();
                             if (job.state === "failed") self.error(job.error);
+                            if (job.usage && (job.state !== "done" || job.result.question)) {
+                                self.lastUsage(usageText(job.usage));
+                            }
                             if (job.state !== "done") return;
                             if (job.result.question) {
                                 self.answer("");
                                 self.question(job.result.question);
+                                self.questionParts(job.result.assembly_requirements || []);
                                 return;
                             }
                             self.dropQuestion();
@@ -332,24 +402,19 @@ $(function () {
         self.showVersion = function (version, keepView) {
             if (!version) return;
             self.version(version);
-            self.sizes(
-                version.parameters.map(function (p) {
-                    var value = ko.observable(p.value);
-                    var changed = ko.pureComputed(function () {
-                        return String(value()).trim() === "" || Number(value()) !== p.value;
-                    });
-                    return {
-                        name: p.name,
-                        label: p.label,
-                        value: value,
-                        isChanged: changed,
-                        isValid: ko.pureComputed(function () {
-                            return String(value()).trim() !== "" && isFinite(Number(value()));
-                        }),
-                        hint: p.min !== null && p.max !== null ? p.min + " to " + p.max : ""
-                    };
-                })
-            );
+            // Edits start with what was allowed for this version. A drafted change or an open
+            // question keeps its own choice. Versions from before this setting allow everything,
+            // because nothing says what they need.
+            if (!self.question() && !self.change().trim()) {
+                self.allowAssembly(
+                    typeof version.allow_assembly === "boolean"
+                        ? version.allow_assembly
+                        : !Array.isArray(version.assembly_requirements)
+                            || version.assembly_requirements.length > 0
+                );
+            }
+            self.sizes(version.parameters.map(numericControl));
+            self.scale(numericControl({isScale: true, value: version.scale_percent, min: 1, max: 1000}));
             self.showModel(version, keepView === true);
         };
 
@@ -378,6 +443,8 @@ $(function () {
             self.sizes([]);
             self.change("");
             self.error("");
+            self.lastUsage("");
+            self.allowAssembly(false);
             self.dropQuestion();
             if (self.viewer) {
                 self.viewer.clearPart();
@@ -496,6 +563,12 @@ $(function () {
         self.promptText = ko.observable("");
         self.defaultPrompt = ko.observable("");
         self.promptMessage = ko.observable("");
+        self.missingNames = ko.pureComputed(function () {
+            if (!self.promptText()) return "";
+            return ["{assembly_allowed}", "{scale_percent}"].filter(function (name) {
+                return !self.promptText().includes(name);
+            }).join(" and ");
+        });
 
         self.saveKey = function () {
             self.keyMessage("");

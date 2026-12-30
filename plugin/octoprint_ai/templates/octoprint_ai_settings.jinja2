@@ -28,9 +28,10 @@
     <p class="muted">Bed size and nozzle come from the current printer profile. Click Save below to keep these two.</p>
 
     <h3>Instructions for the model</h3>
-    <p>This is the full system prompt sent with every request. Names in braces, such as {bed_x}, are filled in from your printer.</p>
+    <p>This is the full system prompt sent with every request. Names in braces, such as {bed_x}, are filled in from your printer and each request.</p>
     <label class="aip-hidden-label" for="aip_prompt_text">System prompt</label>
     <textarea id="aip_prompt_text" class="aip-prompt-text" rows="18" spellcheck="false" data-bind="textInput: promptText"></textarea>
+    <div class="alert" role="status" data-bind="visible: missingNames">These instructions do not contain <strong data-bind="text: missingNames"></strong>, so the model is not told about that setting. Add it, or restore the original.</div>
     <p>
         <button type="button" class="btn btn-primary" data-bind="click: saveEditedPrompt, enable: promptText().trim()">Save instructions</button>
         <button type="button" class="btn" data-bind="click: restorePrompt, enable: promptText() !== defaultPrompt()">Restore the original</button>

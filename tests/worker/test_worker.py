@@ -28,6 +28,15 @@ def test_box_is_built_to_size_and_passes():
     assert len(base64.b64decode(result["stl"])) == 84 + 50 * result["report"]["triangles"]
 
 
+def test_scaled_source_keeps_parameters_and_produces_the_expected_stl():
+    result = build(
+        "module aip_unscaled_model() { width=8; module part() { cube(width); } part(); }"
+        "scale([1.25,1.25,1.25]) aip_unscaled_model();"
+    )
+    assert result["report"]["passed"]
+    assert result["report"]["size_mm"] == [10, 10, 10]
+
+
 def test_loose_part_fails():
     result = build("cube(10); translate([50,0,0]) cube(10);")
     assert not result["report"]["passed"]

@@ -19,7 +19,7 @@ def report(passed):
     }
 
 
-def run(designs, builds):
+def run(designs, builds, **options):
     """Plays back saved GPT answers and build results."""
     asked = []
     designs, builds = iter(designs), iter(builds)
@@ -35,7 +35,7 @@ def run(designs, builds):
         return result
 
     message = pipeline.first_message("a box")
-    return asked, lambda: pipeline.generate(ask, build, message)
+    return asked, lambda: pipeline.generate(ask, build, message, **options)
 
 
 def test_first_try_works():
@@ -75,6 +75,31 @@ def test_last_buildable_model_is_kept_when_none_pass():
 def test_question_is_returned():
     _, go = run([design("", "needs_clarification", "Which phone?")], [])
     assert go() == {"question": "Which phone?"}
+
+
+SCREWS = {**design("screws"), "assembly_requirements": ["Two M3 screws to join the halves"]}
+
+
+def test_unwanted_assembly_is_sent_back_for_a_redesign():
+    asked, go = run([SCREWS, design("plain")], [(b"stl", report(True))])
+    assert go()["design"]["code"] == "plain"
+    assert "Two M3 screws" in asked[1][-1]["content"]
+
+
+def test_unwanted_assembly_never_replaces_an_earlier_model():
+    _, go = run([design("a"), SCREWS, SCREWS], [(b"first", report(False))])
+    assert go()["stl"] == b"first"
+
+
+def test_user_is_asked_when_every_design_needs_assembly():
+    asked, go = run([SCREWS] * 5, [])
+    assert go()["assembly_requirements"] == SCREWS["assembly_requirements"]
+    assert len(asked) == 3
+
+
+def test_allowed_assembly_is_built():
+    _, go = run([SCREWS], [(b"stl", report(True))], allow_assembly=True)
+    assert go()["design"] == SCREWS
 
 
 def test_worker_outage_does_not_spend_more_gpt_calls():

@@ -26,14 +26,18 @@ The **AI Print** tab turns a description into a 3D model:
 1. In **Settings → AI Print**, save an OpenAI API key. Use a separate key with a spending limit.
 2. Open the **AI Print** tab, pick a model, and type or say what you want to print.
 3. GPT writes OpenSCAD code. The worker builds an STL from it and checks that it is solid, has no loose parts, and fits the printer. Problems go back to GPT, up to three tries in total.
-4. Ask for a change in words, or edit the sizes directly, which uses no OpenAI credit. Each edit is saved as a new version.
+4. Ask for a change in words, or use the sliders, exact size inputs, and overall scale to rebuild locally. Each rebuild is saved as a new version and makes no OpenAI request.
 5. Approve a version or download its STL or OpenSCAD code.
 
 Slicing and printing are not part of this yet.
 
+**Assembly.** AI Print prefers parts that work as printed. Check **Allow extra parts or assembly** when your request can use hardware, adhesive, or pieces that need tools to join. Printed pieces that slide or snap together by hand are always allowed. When it is off, GPT is told to design without them or ask first, and a design that still needs them is sent back. Edits start with the setting of the version they change. Versions list any required supplies and assembly.
+
+**Generation cost.** AI Print shows the token usage and estimated USD for each AI request, including automatic repair attempts. Estimates use [published standard OpenAI API rates](https://developers.openai.com/api/docs/pricing) for supported models. Model rates can change, and actual account charges can differ. Clarification requests show their own usage.
+
 **The key.** Only the OctoPrint server uses it, and it is never sent back to the browser. OctoPrint stores it as plain text in its config file, so OctoPrint backups contain it too. Do not share those backups.
 
-**The system prompt** is [`plugin/octoprint_ai/prompts/system_prompt.md`](plugin/octoprint_ai/prompts/system_prompt.md). Edit that file to change it for everyone, or edit it in **Settings → AI Print** to try something on your own instance. Clearing the text there goes back to the file.
+**The system prompt** is [`plugin/octoprint_ai/prompts/system_prompt.md`](plugin/octoprint_ai/prompts/system_prompt.md). Edit that file to change it for everyone, or edit it in **Settings → AI Print** to try something on your own instance. Clearing the text there goes back to the file. Keep `{assembly_allowed}` and `{scale_percent}` in an edited prompt, because they carry the settings of each request.
 
 **Voice** needs a browser microphone, which browsers only allow on `localhost`, `127.0.0.1`, or HTTPS.
 
