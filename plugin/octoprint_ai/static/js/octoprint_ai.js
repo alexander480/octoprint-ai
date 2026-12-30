@@ -21,7 +21,7 @@ $(function () {
 
     function numericControl(p) {
         var value = ko.observable(p.value);
-        var span = Math.max(Math.abs(p.value) / 2, 1);
+        var span = Math.max(Math.ceil(Math.abs(p.value) / 2), 1);
         var configured = Number.isFinite(p.min) && Number.isFinite(p.max) && p.min < p.max;
         var min = Math.min(p.value, configured ? p.min : p.value - span);
         var max = Math.max(p.value, configured ? p.max : p.value + span);
@@ -40,7 +40,7 @@ $(function () {
             }),
             min: min,
             max: max,
-            step: p.isScale ? 1 : "any"
+            step: p.isScale ? 1 : p.step
         });
     }
 
@@ -97,7 +97,7 @@ $(function () {
         self.error = ko.observable("");
         self.examples = [
             "A phone stand, 80 mm wide, tilted back 20 degrees",
-            "A wall hook for a coat with two 4 mm screw holes",
+            "A coat hook that hangs over a 40 mm thick door",
             "A 60 x 40 x 25 mm box with a lid that slides on"
         ];
 
@@ -272,7 +272,6 @@ $(function () {
             var isEdit = !!self.request.project;
             self.request.allow_assembly = self.allowAssembly();
             self.follow(send("POST", "generate", self.request), function () {
-                self.allowAssembly(false);
                 if (isEdit) self.change("");
                 else self.prompt("");
             });
@@ -395,6 +394,14 @@ $(function () {
         self.showVersion = function (version, keepView) {
             if (!version) return;
             self.version(version);
+            // Edits keep what was allowed for this version. An open question keeps its own choice.
+            if (!self.question()) {
+                self.allowAssembly(
+                    typeof version.allow_assembly === "boolean"
+                        ? version.allow_assembly
+                        : (version.assembly_requirements || []).length > 0
+                );
+            }
             self.sizes(version.parameters.map(numericControl));
             self.scale(numericControl({isScale: true, value: version.scale_percent, min: 1, max: 1000}));
             self.showModel(version, keepView === true);

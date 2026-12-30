@@ -7,7 +7,7 @@ _ASSIGNMENT = re.compile(
     r"^(?P<before>\s*(?P<name>[A-Za-z_]\w*)\s*=\s*)(?P<value>[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)"
     r"(?P<after>\s*;[ \t]*(?://[ \t]*(?P<comment>.*))?)$"
 )
-_RANGE = re.compile(r"^\[\s*([-\d.]+)\s*:\s*(?:[-\d.]+\s*:\s*)?([-\d.]+)\s*\]\s*")
+_RANGE = re.compile(r"^\[\s*([-\d.]+)\s*:\s*(?:([-\d.]+)\s*:\s*)?([-\d.]+)\s*\]\s*")
 _NOISE = re.compile(r'"(?:\\.|[^"\\])*"|//.*$')
 _GROUP = re.compile(r"^\{(overall|structure|fit|details)\}\s*")
 _SCALED_START = "// AI Print uniform scale\nmodule aip_unscaled_model() {\n"
@@ -22,6 +22,16 @@ def _group(name):
     if name in {"width", "depth", "height", "length", "diameter", "radius", "size"} or "overall" in parts:
         return "overall"
     return "details"
+
+
+def _step(value, low, high, given):
+    """Slider step: the one in the comment, else whole numbers for whole-number sizes."""
+    if given is not None and given > 0:
+        return given
+    known = [value] + [limit for limit in (low, high) if limit is not None]
+    if all(number.is_integer() for number in known):
+        return 1
+    return 0.1 if low is None or high - low >= 5 else 0.01
 
 
 def _top_level_sizes(lines):
@@ -46,23 +56,26 @@ def read_parameters(code):
     for _, match in _top_level_sizes(code.splitlines()):
         name = match["name"]
         label = (match["comment"] or "").strip()
-        low = high = None
+        low = high = step = None
         limits = _RANGE.match(label)
         if limits:
             label = label[limits.end() :]
             try:
-                low, high = float(limits[1]), float(limits[2])
+                low, high = float(limits[1]), float(limits[3])
+                step = float(limits[2]) if limits[2] else None
             except ValueError:
-                low = high = None
+                low = high = step = None
         group = _GROUP.match(label)
         if group:
             label = label[group.end():]
+        value = float(match["value"])
         parameters[name] = {
             "name": name,
             "label": label or name.replace("_", " ").capitalize(),
-            "value": float(match["value"]),
+            "value": value,
             "min": low,
             "max": high,
+            "step": _step(value, low, high, step),
             "group": group[1] if group else _group(name),
         }
     return list(parameters.values())

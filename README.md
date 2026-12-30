@@ -31,13 +31,13 @@ The **AI Print** tab turns a description into a 3D model:
 
 Slicing and printing are not part of this yet.
 
-**Assembly.** AI Print prefers parts that work as printed. Check **Allow extra parts or assembly** when your request can use hardware, adhesive, or separately printed pieces. Versions list any required supplies and assembly.
+**Assembly.** AI Print prefers parts that work as printed. Check **Allow extra parts or assembly** when your request can use hardware, adhesive, or separately printed pieces. When it is off, GPT is told to design without them or ask first, and a design that still needs them is sent back. Edits start with the setting of the version they change. Versions list any required supplies and assembly.
 
 **Generation cost.** AI Print shows the token usage and estimated USD for each AI request, including automatic repair attempts. Estimates use [published standard OpenAI API rates](https://developers.openai.com/api/docs/pricing) for supported models. Model rates can change, and actual account charges can differ. Clarification requests show their own usage.
 
 **The key.** Only the OctoPrint server uses it, and it is never sent back to the browser. OctoPrint stores it as plain text in its config file, so OctoPrint backups contain it too. Do not share those backups.
 
-**The system prompt** is [`plugin/octoprint_ai/prompts/system_prompt.md`](plugin/octoprint_ai/prompts/system_prompt.md). Edit that file to change it for everyone, or edit it in **Settings → AI Print** to try something on your own instance. Clearing the text there goes back to the file.
+**The system prompt** is [`plugin/octoprint_ai/prompts/system_prompt.md`](plugin/octoprint_ai/prompts/system_prompt.md). Edit that file to change it for everyone, or edit it in **Settings → AI Print** to try something on your own instance. Clearing the text there goes back to the file. Keep `{assembly_allowed}` and `{scale_percent}` in an edited prompt, because they carry the settings of each request.
 
 **Voice** needs a browser microphone, which browsers only allow on `localhost`, `127.0.0.1`, or HTTPS.
 

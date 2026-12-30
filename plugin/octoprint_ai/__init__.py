@@ -171,7 +171,7 @@ class OctoPrintAIPlugin(
     def _system_prompt(self):
         return self._settings.get(["system_prompt"]) or self._default_prompt
 
-    def _filled_prompt(self, printer):
+    def _filled_prompt(self, printer, allow_assembly, scale):
         bed = printer["bed"]
         return pipeline.fill_prompt(
             self._system_prompt(),
@@ -182,6 +182,8 @@ class OctoPrintAIPlugin(
                 "bed_shape": "round" if bed["round"] else "rectangular",
                 "nozzle": f"{printer['nozzle']:g}",
                 "material": self._settings.get(["material"]) or "PLA",
+                "assembly_allowed": "yes" if allow_assembly else "no",
+                "scale_percent": f"{scale:g}",
             },
         )
 
@@ -274,23 +276,7 @@ class OctoPrintAIPlugin(
         source = scad.unscaled_code(base["code"], scale) if base else None
         client = self._openai()
         printer = self._printer_limits()
-        instructions = self._filled_prompt(printer)
-        instructions += (
-            "\nDescribe the final design in summary for every answer and repair. "
-            "List required hardware, adhesives, and assembly steps in assembly_requirements. "
-            "Prefer a single part or print-in-place mechanism."
-        )
-        instructions += (
-            "\nThe user permits assembly for this request."
-            if allow_assembly
-            else "\nAssembly is disabled. Ask before requiring hardware, glue, or assembly."
-        )
-        if scale != 100:
-            instructions += (
-                f"\nThe app uniformly scales your source to {scale:g}% after generation. "
-                "Account for that scale when the user specifies final dimensions. "
-                "Report expected_size_mm before scaling."
-            )
+        instructions = self._filled_prompt(printer, allow_assembly, scale)
         message = pipeline.first_message(prompt, clarifications, source)
         usage = GenerationUsage()
 
@@ -322,6 +308,7 @@ class OctoPrintAIPlugin(
                     "summary": design["summary"],
                     "assumptions": design["assumptions"],
                     "assembly_requirements": design["assembly_requirements"],
+                    "allow_assembly": allow_assembly,
                     "usage": usage.summary(),
                     "scale_percent": scale,
                     "part_count": design["part_count"],
@@ -373,6 +360,7 @@ class OctoPrintAIPlugin(
                 | {
                     "summary": "Dimensions adjusted locally. The preview shows the rebuilt part’s measurements.",
                     "assembly_requirements": base.get("assembly_requirements"),
+                    "allow_assembly": base.get("allow_assembly"),
                     "scale_percent": scale,
                     "attempts": 1,
                     "source": "sizes",

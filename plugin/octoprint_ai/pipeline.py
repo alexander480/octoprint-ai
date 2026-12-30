@@ -50,6 +50,7 @@ def generate(ask, build, message, progress=lambda text: None, allow_assembly=Fal
     messages = [message]
     built = None
     problem = ""
+    unwanted = []
     for attempt in range(1, MAX_ATTEMPTS + 1):
         progress(
             "Designing the part"
@@ -61,23 +62,24 @@ def generate(ask, build, message, progress=lambda text: None, allow_assembly=Fal
             if built:
                 return built
             return {"question": design["question"] or "Can you describe the part in more detail?"}
-        if design.get("assembly_requirements") and not allow_assembly:
-            return {
-                "question": "This design needs assembly or extra supplies. "
-                "Ask for a print-in-place alternative or select Allow extra parts or assembly and confirm.",
-                "assembly_requirements": design["assembly_requirements"],
-            }
-
-        progress("Building and checking the model")
-        try:
-            stl, report = build(design["code"], design["expected_size"], design["part_count"])
-        except BuildFailed as e:
-            problem = str(e)
+        unwanted = [] if allow_assembly else design.get("assembly_requirements", [])
+        if unwanted:
+            problem = (
+                "The user does not allow extra parts or assembly, but this design needs:\n"
+                + "\n".join(f"- {item}" for item in unwanted)
+                + "\nRedesign it to work as printed, without these. If that is impossible, ask."
+            )
         else:
-            built = {"design": design, "stl": stl, "report": report, "attempts": attempt}
-            if report["passed"]:
-                return built
-            problem = "These print checks failed:\n" + failed_checks(report)
+            progress("Building and checking the model")
+            try:
+                stl, report = build(design["code"], design["expected_size"], design["part_count"])
+            except BuildFailed as e:
+                problem = str(e)
+            else:
+                built = {"design": design, "stl": stl, "report": report, "attempts": attempt}
+                if report["passed"]:
+                    return built
+                problem = "These print checks failed:\n" + failed_checks(report)
 
         messages += [
             {"role": "assistant", "content": json.dumps({"code": design["code"]})},
@@ -86,4 +88,10 @@ def generate(ask, build, message, progress=lambda text: None, allow_assembly=Fal
 
     if built:
         return built
+    if unwanted:
+        return {
+            "question": "GPT could not design this without extra parts or assembly. "
+            "Allow them below, or describe a version that works as printed.",
+            "assembly_requirements": unwanted,
+        }
     raise BuildFailed(f"No working model after {MAX_ATTEMPTS} tries. Last problem: {problem}")

@@ -29,6 +29,7 @@ def test_reads_only_top_level_numbers():
         "value": 80,
         "min": 40,
         "max": 150,
+        "step": 1,
         "group": "overall",
     }
     assert found["wall_thickness"]["label"] == "Wall thickness"
@@ -43,6 +44,21 @@ def test_changes_only_what_was_asked():
 def test_whole_numbers_keep_their_zeros():
     assert "width = 100;" in scad.change_parameters(CODE, {"width": 100})
     assert "width = 0;" in scad.change_parameters(CODE, {"width": 0})
+
+
+@pytest.mark.parametrize(
+    "line,step",
+    [
+        ("holes = 4; // [2:8] Holes", 1),
+        ("width = 80;", 1),
+        ("angle = 10; // [0:0.5:30] Tilt", 0.5),
+        ("width = 80.5; // [40:150] Width", 0.1),
+        ("gap = 0.4; // [0.2:0.8] Gap", 0.01),
+        ("wall = 2.4;", 0.1),
+    ],
+)
+def test_slider_steps(line, step):
+    assert scad.read_parameters(line)[0]["step"] == step
 
 
 def test_parameter_groups_and_scale_preserve_exact_editable_source():

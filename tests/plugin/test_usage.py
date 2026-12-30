@@ -25,3 +25,12 @@ def test_unknown_model_and_missing_usage_never_understate_the_estimate():
     usage.record("gpt-6.3-astra", None)
     assert not usage.summary()["complete"]
     assert usage.summary()["estimated_usd"] is None
+
+
+def test_cache_writes_cost_more_than_plain_input():
+    usage = GenerationUsage()
+    usage.record("gpt-6.3-astra", {
+        "input_tokens": 12_000, "output_tokens": 0,
+        "input_tokens_details": {"cached_tokens": 4_000, "cache_write_tokens": 7_000},
+    })
+    assert usage.summary()["estimated_usd"] == pytest.approx(0.0796)

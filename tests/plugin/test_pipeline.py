@@ -77,12 +77,29 @@ def test_question_is_returned():
     assert go() == {"question": "Which phone?"}
 
 
-def test_assembly_is_disclosed_and_requires_opt_in():
-    answer = {**design("a"), "assembly_requirements": ["Two M3 screws to join the halves"]}
-    _, go = run([answer], [])
-    assert go()["assembly_requirements"] == answer["assembly_requirements"]
-    _, go = run([answer], [(b"stl", report(True))], allow_assembly=True)
-    assert go()["design"] == answer
+SCREWS = {**design("screws"), "assembly_requirements": ["Two M3 screws to join the halves"]}
+
+
+def test_unwanted_assembly_is_sent_back_for_a_redesign():
+    asked, go = run([SCREWS, design("plain")], [(b"stl", report(True))])
+    assert go()["design"]["code"] == "plain"
+    assert "Two M3 screws" in asked[1][-1]["content"]
+
+
+def test_unwanted_assembly_never_replaces_an_earlier_model():
+    _, go = run([design("a"), SCREWS, SCREWS], [(b"first", report(False))])
+    assert go()["stl"] == b"first"
+
+
+def test_user_is_asked_when_every_design_needs_assembly():
+    asked, go = run([SCREWS] * 5, [])
+    assert go()["assembly_requirements"] == SCREWS["assembly_requirements"]
+    assert len(asked) == 3
+
+
+def test_allowed_assembly_is_built():
+    _, go = run([SCREWS], [(b"stl", report(True))], allow_assembly=True)
+    assert go()["design"] == SCREWS
 
 
 def test_worker_outage_does_not_spend_more_gpt_calls():

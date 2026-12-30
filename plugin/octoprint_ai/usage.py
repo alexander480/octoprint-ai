@@ -12,6 +12,8 @@ RATES = {
     "gpt-6-luna": ((0.10, 0.01, 0.50), (0.20, 0.02, 0.75)),
 }
 LONG_CONTEXT = 272_000
+# Saving input to the 30-minute cache, the default, costs this much more than plain input.
+CACHE_WRITE = 1.25
 SNAPSHOT = re.compile(r"-\d{4}-\d{2}-\d{2}$")
 
 
@@ -40,12 +42,18 @@ class GenerationUsage:
             output_tokens += outgoing
             counted += 1
             rates = RATES.get(SNAPSHOT.sub("", model))
-            cached = (usage.get("input_tokens_details") or {}).get("cached_tokens", 0)
-            if not rates or type(cached) is not int or not 0 <= cached <= incoming:
+            details = usage.get("input_tokens_details") or {}
+            cached, written = details.get("cached_tokens", 0), details.get("cache_write_tokens", 0)
+            if (
+                not rates
+                or any(type(count) is not int or count < 0 for count in (cached, written))
+                or cached + written > incoming
+            ):
                 priced = False
                 continue
             standard, discounted, output = rates[incoming > LONG_CONTEXT]
-            cost += ((incoming - cached) * standard + cached * discounted + outgoing * output) / 1_000_000
+            plain = incoming - cached - written + written * CACHE_WRITE
+            cost += (plain * standard + cached * discounted + outgoing * output) / 1_000_000
         return {
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,

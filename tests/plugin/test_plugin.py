@@ -25,8 +25,17 @@ def test_every_placeholder_in_the_shipped_prompt_is_filled():
     with open(path, encoding="utf-8") as f:
         names = set(re.findall(r"\{(\w+)\}", f.read()))
     assert names == {
-        "bed_x", "bed_y", "bed_z", "bed_shape", "nozzle", "material", "overall", "structure", "fit", "details"
+        "bed_x", "bed_y", "bed_z", "bed_shape", "nozzle", "material", "assembly_allowed", "scale_percent", "overall", "structure", "fit", "details"
     }
+
+
+def test_prompt_states_the_request_settings_and_nothing_is_added_to_it():
+    plugin = OctoPrintAIPlugin()
+    plugin._settings = type("S", (), {"get": lambda self, path: None})()
+    plugin._default_prompt = "Allowed: {assembly_allowed}. Scale: {scale_percent}%."
+    printer = {"bed": {"x": 1, "y": 1, "z": 1, "round": False}, "nozzle": 0.4}
+    assert plugin._filled_prompt(printer, False, 100) == "Allowed: no. Scale: 100%."
+    assert plugin._filled_prompt(printer, True, 125.5) == "Allowed: yes. Scale: 125.5%."
 
 
 def test_no_name_clashes_with_what_octoprint_injects():
