@@ -2,6 +2,8 @@
 
 Both developers can run the same pinned OctoPrint image on their own computer. Each checkout has its own local OctoPrint account, settings, and uploads in a Docker volume.
 
+See [PLAN.md](PLAN.md) for what is done and what comes next, and [DECISIONS.md](DECISIONS.md) for what we chose and why.
+
 ## First run
 
 1. Start Docker Desktop or Docker Engine with Docker Compose v2 or newer.
