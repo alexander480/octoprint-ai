@@ -57,7 +57,10 @@
 
     <!-- ko ifnot: version -->
     <form class="aip-compose" data-bind="submit: generate">
-        <h2><label for="aip_prompt">What do you want to print?</label></h2>
+        <div class="aip-head">
+            <h2><label for="aip_prompt">What do you want to print?</label></h2>
+            <button type="button" class="btn" data-bind="click: sendToSlicer">Slicer profiles</button>
+        </div>
         <div class="aip-compose-row">
             <textarea id="aip_prompt" rows="3" maxlength="4000" placeholder="Say what it is for, and any sizes that matter in mm" data-bind="textInput: prompt, disable: busy"></textarea>
             {{ model_picker("new") }}
@@ -155,7 +158,8 @@
 
         <div class="aip-approve">
             <!-- ko if: approved -->
-            <p><strong>Approved.</strong> Slicing is not part of AI Print yet. Download the STL and open it in your slicer.</p>
+            <strong>Approved.</strong>
+            <button class="btn btn-primary" type="button" data-bind="click: sendToSlicer">Open in Slicer</button>
             <!-- /ko -->
             <!-- ko ifnot: approved -->
             <button type="button" class="btn btn-success" data-bind="click: approve, enable: passed() && !busy()">Approve this version</button>

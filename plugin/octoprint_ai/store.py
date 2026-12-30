@@ -105,6 +105,18 @@ class Store:
                 continue
         return sorted(found, key=lambda p: p["created"], reverse=True)
 
+    def approved_models(self):
+        with self._lock:
+            models = []
+            for project in self.projects():
+                path = self._project_path(project["id"])
+                for number in reversed(self._numbers(path)):
+                    version = os.path.join(path, f"v{number}")
+                    info = _read_json(version, "version.json")
+                    if info["approved"] and _read_report(version).get("passed"):
+                        models.append(dict(project=project["id"], number=number, title=info["title"]))
+            return models
+
     def approve(self, project_id, number):
         """Raises ValueError if the version did not pass its checks."""
         with self._lock:

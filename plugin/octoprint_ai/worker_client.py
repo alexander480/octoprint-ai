@@ -24,6 +24,18 @@ class WorkerClient:
         except requests.RequestException:
             return False
 
+    def slicer(self, endpoint, payload):
+        try:
+            response = self._http.post(f"{self._url}/{endpoint}", json=payload, timeout=(5, 210))
+            if response.ok and response.headers.get("Content-Type") == "text/x.gcode":
+                return response.content
+            body = response.json()
+        except (requests.RequestException, ValueError):
+            raise WorkerUnavailable("Cannot reach PrusaSlicer. Check the worker container.") from None
+        if not response.ok or endpoint == "slice":
+            raise BuildFailed(body.get("error", "Slicing failed."))
+        return body
+
     def build(self, code, bed, expected_size=None, part_count=1):
         payload = {"code": code, "bed": bed, "part_count": part_count}
         if expected_size and all(v > 0 for v in expected_size):

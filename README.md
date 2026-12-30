@@ -27,9 +27,7 @@ The **AI Print** tab turns a description into a 3D model:
 2. Open the **AI Print** tab, pick a model, and type or say what you want to print.
 3. GPT writes OpenSCAD code. The worker builds an STL from it and checks that it is solid, has no loose parts, and fits the printer. Problems go back to GPT, up to three tries in total.
 4. Ask for a change in words, or use the sliders, exact size inputs, and overall scale to rebuild locally. Each rebuild is saved as a new version and makes no OpenAI request.
-5. Approve a version or download its STL or OpenSCAD code.
-
-Slicing and printing are not part of this yet.
+5. Approve a version and choose **Open in Slicer**, or download its STL or OpenSCAD code.
 
 **Assembly.** AI Print prefers parts that work as printed. Check **Allow extra parts or assembly** when your request can use hardware, adhesive, or pieces that need tools to join. Printed pieces that slide or snap together by hand are always allowed. When it is off, GPT is told to design without them or ask first, and a design that still needs them is sent back. Edits start with the setting of the version they change. Versions list any required supplies and assembly.
 
@@ -42,6 +40,23 @@ Slicing and printing are not part of this yet.
 **Voice** needs a browser microphone, which browsers only allow on `localhost`, `127.0.0.1`, or HTTPS.
 
 **The worker** runs the generated code in its own container, with no internet access and without the key.
+
+## Slicer
+
+Open **Slicer** from the OctoPrint tabs (check the overflow menu on narrow screens), or use **Slicer profiles** in AI Print. If upgrading an existing checkout, rebuild the worker with `docker compose up -d --build` and run `docker compose restart octoprint` while idle. Reload the page.
+
+1. Choose your printer model, nozzle variant and filament, or select a saved profile. Slicer uses your choices for slicing. AI Print's design checks and OctoPrint's own print-volume checks still use the OctoPrint printer profile.
+2. Review the recommended quality. PrusaSlicer supplies compatible print and material presets, including machine-specific start and end instructions. The recommendation favors everyday settings near half the nozzle diameter, up to 0.30 mm. Verify temperatures, speeds and firmware compatibility for your hardware and spool. These are starting points for calibration.
+3. Adjust **Quick** settings or use **Advanced** and search. The reset arrow restores an individual preset value. Name and save your profile, update it, or save a copy. Profiles belong to your local OctoPrint account. You can also slice without saving a profile.
+4. Choose an approved version and **Slice model**. The worker centers the STL and generates plain G-code locally. OctoPrint stores the file in **Files**. Check the result in **GCode Viewer** and verify the connected printer, nozzle, filament and clear bed before confirming **Start print**. For development, use **VIRTUAL**.
+
+**Import** reads a single Cura `.curaprofile` archive or `.cfg`, PrusaSlicer `.ini`, or OrcaSlicer `.json` file up to 1 MB. Choose the hardware and filament first. Older imports need to be imported again to pick up new mappings.
+
+Cura exports changes to a saved profile. Update the profile with your current changes in Cura before exporting. Open the import report to see the original values, controls they affect and skipped entries. Search by a Cura key such as `support_structure` to find its controls. The report stays with the saved profile.
+
+For Cura 5.2 Creality Standard exports (setting version 20) with an Ender-3, 0.4 mm nozzle and Generic PLA, the importer also uses matching base values for common settings. Fields marked **Cura file** come from the archive, **Cura base** indicates inherited settings, and other fields start from the selected PrusaSlicer preset. Check supports and cooling when they are absent from the file. Tree supports translate to organic supports. Pattern, spacing, and cooling behavior can differ between engines. The importer does not execute expressions, machine scripts or post-processing commands.
+
+**Limits.** The worker includes a selection of PrusaSlicer's single-extruder FFF presets with rectangular or circular beds. Use the STL download if your exact setup is missing. Slice jobs have a 150-second engine timeout and a 64 MB output limit. Slicing requires AI Print, Slice and File Upload permissions. Starting a print also requires file list, selection and print permissions.
 
 ## Tests
 

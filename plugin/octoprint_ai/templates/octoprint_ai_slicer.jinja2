@@ -1,0 +1,120 @@
+<div class="aips">
+    <p class="alert" data-bind="visible: !allowed()">Ask an administrator for AI Print and slicing permissions.</p>
+    <!-- ko if: allowed -->
+    <div class="aips-status" role="status" data-bind="visible: busy"><i class="fas fa-circle-notch fa-spin"></i> <span data-bind="text: loading"></span></div>
+    <div class="alert alert-error" role="alert" data-bind="visible: error, text: error"></div>
+    <fieldset data-bind="disable: busy">
+        <section class="aips-job">
+            <div class="aips-row">
+                <label>Approved design
+                    <select data-bind="options: models, optionsText: 'label', optionsValue: 'id', optionsCaption: 'Choose a version…', value: model, valueAllowUnset: true"></select>
+                </label>
+                <button class="btn btn-primary" data-bind="click: slice, enable: canSlice"><i class="fas fa-layer-group"></i> Slice model</button>
+            </div>
+            <p data-bind="visible: !models().length && !busy()">Approve a design in AI Print to slice it here. You can set up profiles now.</p>
+            <p data-bind="visible: !canUpload()">File Upload permission is required to save sliced G-code.</p>
+            <!-- ko with: result -->
+            <div class="aips-row aips-result">
+                <div>
+                    <strong>Saved to OctoPrint Files</strong>
+                    <div data-bind="text: path"></div>
+                    <span data-bind="text: $data.duration"></span> <span data-bind="text: $data.filament ? ' · ' + filament + ' g' : ''"></span>
+                </div>
+                <button class="btn btn-success" data-bind="click: $root.print, enable: $root.canPrint">Start print</button>
+            </div>
+            <p data-bind="visible: !$root.canPrint()">Printing requires a connected, idle printer and permission to select and print files.</p>
+            <!-- /ko -->
+        </section>
+        <div class="aips-row">
+            <label>Print profile
+                <select data-bind="options: profiles, optionsText: 'name', optionsValue: 'id', optionsCaption: 'New profile · recommended settings', value: profile, valueAllowUnset: true, event: {change: profileChanged}"></select>
+            </label>
+            <button class="btn" data-bind="visible: profile, click: remove">Delete</button>
+        </div>
+        <div class="aips-grid">
+            <label>Printer
+                <select data-bind="options: machines, optionsCaption: 'Choose printer model…', value: machine, valueAllowUnset: true, event: {change: machineChanged}"></select>
+            </label>
+            <label>Nozzle &amp; variant
+                <select data-bind="options: variants, optionsText: variantName, optionsCaption: 'Choose nozzle…', value: printer, valueAllowUnset: true, enable: machine, event: {change: printerChanged}"></select>
+            </label>
+            <label>Filament
+                <select data-bind="options: materials, optionsCaption: 'Choose filament…', value: material, valueAllowUnset: true, enable: materials().length, event: {change: materialChanged}"></select>
+            </label>
+            <label>Quality
+                <select data-bind="options: qualities, optionsText: qualityName, optionsCaption: 'Choose quality…', value: quality, valueAllowUnset: true, enable: qualities().length, event: {change: qualityChanged}"></select>
+            </label>
+        </div>
+        <p class="muted" data-bind="visible: bed, text: bed"></p>
+        <p data-bind="visible: !fields().length">Select your exact printer, nozzle and filament to load compatible PrusaSlicer presets. Check that the connected hardware matches before printing.</p>
+        <!-- ko if: fields().length -->
+        <div class="aips-row">
+            <label>Profile name
+                <input maxlength="80" placeholder="e.g. PLA · everyday parts" data-bind="textInput: name">
+            </label>
+            <button class="btn" data-bind="click: () => save(false), enable: name().trim(), text: profile() ? 'Save changes' : 'Save profile'"></button>
+            <button class="btn" data-bind="visible: profile, click: () => save(true), enable: name().trim()">Save copy</button>
+            <button class="btn" data-bind="click: (_, e) => e.currentTarget.nextElementSibling.click()">Import…</button>
+            <input type="file" style="display:none" accept=".curaprofile,.cfg,.ini,.json" data-bind="event: {change: importFile}">
+        </div>
+        <p class="muted">Import Cura (.curaprofile), PrusaSlicer (.ini) or OrcaSlicer (.json) settings onto this preset. Switching presets resets unsaved changes.</p>
+        <p class="alert alert-success" role="status" data-bind="visible: notice, text: notice"></p>
+        <details data-bind="visible: skipped"><summary>Skipped settings</summary><p data-bind="text: skipped"></p></details>
+        <!-- ko if: cura().length -->
+        <div class="aips-review">
+            <p data-bind="text: curaSummary().missing, visible: curaSummary().missing"></p>
+            <p data-bind="text: curaSummary().base, visible: curaSummary().base"></p>
+            <details>
+                <summary data-bind="text: curaSummary().title"></summary>
+                <p>Original values at import. Unlisted controls use the selected printer preset.</p>
+                <table class="table table-condensed">
+                    <thead><tr><th>Cura source</th><th>Value</th><th>Slicer control</th></tr></thead>
+                    <tbody data-bind="foreach: cura">
+                        <tr data-bind="css: {warning: !targets.length}">
+                            <td><span data-bind="text: key"></span><small data-bind="visible: inherited"> · base</small></td>
+                            <td data-bind="text: value"></td>
+                            <td><span data-bind="text: $root.curaTargets($data) || 'Skipped'"></span>
+                                <small data-bind="text: note, visible: note"></small></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </details>
+        </div>
+        <!-- /ko -->
+        <div class="aips-row aips-tools">
+            <div class="btn-group">
+                <button class="btn" data-bind="css: {active: !advanced() && !search()}, click: () => { search(''); advanced(false); }">Quick</button>
+                <button class="btn" data-bind="css: {active: advanced() && !search()}, click: () => { search(''); advanced(true); }">Advanced</button>
+            </div>
+            <input type="search" aria-label="Search all settings" placeholder="Search all settings" data-bind="textInput: search">
+        </div>
+        <p data-bind="visible: !groups().length">No matching settings.</p>
+        <!-- ko foreach: groups -->
+        <details class="aips-group" open>
+            <summary data-bind="text: name"></summary>
+            <div data-bind="foreach: items">
+                <div class="aips-setting" data-bind="css: {'aips-changed': changed}">
+                    <label>
+                        <span><span data-bind="text: label"></span>
+                            <small class="muted" aria-hidden="true" data-bind="visible: origin, text: origin"></small>
+                        </span>
+                        <!-- ko if: options -->
+                        <select data-bind="options: options, value: value"></select>
+                        <!-- /ko -->
+                        <!-- ko if: toggle -->
+                        <input type="checkbox" data-bind="checked: checked">
+                        <!-- /ko -->
+                        <!-- ko ifnot: options || toggle -->
+                        <input type="text" inputmode="decimal" data-bind="textInput: value, attr: {title: 'Preset ' + original}">
+                        <!-- /ko -->
+                        <small data-bind="text: value().endsWith('%') ? '' : unit"></small>
+                    </label>
+                    <button class="btn btn-link" title="Restore preset" data-bind="visible: changed, click: () => value(original), attr: {'aria-label': 'Reset ' + label}"><i class="fas fa-undo"></i></button>
+                </div>
+            </div>
+        </details>
+        <!-- /ko -->
+        <!-- /ko -->
+    </fieldset>
+    <!-- /ko -->
+</div>

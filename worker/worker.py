@@ -17,6 +17,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import trimesh
+import slicer
 
 PORT = int(os.environ.get("WORKER_PORT", "8000"))
 TIMEOUT_S = float(os.environ.get("WORKER_TIMEOUT_S", "60"))
@@ -205,23 +206,41 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(200, {"ok": True}) if self.path == "/health" else self._reply(404, {"ok": False})
 
     def do_POST(self):
-        if self.path != "/build":
+        if self.path not in ("/build", "/printers", "/choices", "/defaults", "/slice"):
             return self._reply(404, {"ok": False, "error": "Not found"})
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= MAX_REQUEST_BYTES:
+            limit = 2 * MAX_STL_BYTES if self.path == "/slice" else MAX_REQUEST_BYTES
+            if not 0 < length <= limit:
                 return self._reply(413, {"ok": False, "error": "Request is empty or too large"})
             request = json.loads(self.rfile.read(length))
             if not isinstance(request, dict):
                 raise ValueError("Expected a JSON object")
-            self._reply(200, build(request))
+            if self.path == "/build":
+                return self._reply(200, build(request))
+            if self.path == "/printers":
+                return self._reply(200, slicer.printers())
+            with _build_slot:
+                if self.path == "/choices":
+                    return self._reply(200, slicer.choices(request.get("printer")))
+                if self.path == "/defaults":
+                    return self._reply(200, slicer.defaults(request))
+                code = slicer.slice_model(request["selection"], request["overrides"],
+                                          base64.b64decode(request["stl"], validate=True))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/x.gcode")
+            self.send_header("Content-Length", str(len(code)))
+            self.end_headers()
+            self.wfile.write(code)
         except BuildError as e:
             self._reply(200, {"ok": False, "error": str(e)})
         except ValueError as e:
             self._reply(400, {"ok": False, "error": str(e)})
         except Exception as e:
             print(f"Build crashed: {e!r}")
-            self._reply(200, {"ok": False, "error": "The model could not be checked."})
+            if self.path == "/build":
+                return self._reply(200, {"ok": False, "error": "The model could not be checked."})
+            self._reply(500, {"error": "Slicer failed. Check the worker log."})
 
     def log_message(self, format, *args):
         print(format % args)

@@ -1,16 +1,24 @@
 """AI Print: describe a part, get a checked 3D model, change it, approve it."""
 
+import base64
 import functools
+import io
 import os
+import re
+import uuid
 
 import flask
 import octoprint.plugin
+from flask_login import current_user
+from octoprint.filemanager.util import StreamWrapper
 from octoprint.access import ADMIN_GROUP
 from octoprint.access.permissions import Permissions
 from octoprint.server.util.flask import no_firstrun_access
 
 from . import pipeline, scad
 from .jobs import Busy, Jobs
+from .profiles import MAX_IMPORT, Profiles, import_profile
+from .slice_settings import FIELDS, validate
 from .openai_client import DEFAULT_BASE_URL, OpenAIClient, OpenAIError
 from .store import NotFound, Store
 from .usage import GenerationUsage
@@ -80,6 +88,8 @@ class OctoPrintAIPlugin(
     def initialize(self):
         self._store = Store(os.path.join(self.get_plugin_data_folder(), "projects"))
         self._jobs = Jobs(self._explain)
+        self._slices = Jobs(self._explain)
+        self._profiles = Profiles(self.get_plugin_data_folder())
         self._worker = WorkerClient(os.environ.get("AI_WORKER_URL", "http://worker:8000"))
         prompt_file = os.path.join(os.path.dirname(__file__), "prompts", "system_prompt.md")
         with open(prompt_file, encoding="utf-8") as f:
@@ -111,6 +121,8 @@ class OctoPrintAIPlugin(
     def get_template_configs(self):
         return [
             {"type": "tab", "name": "AI Print", "custom_bindings": True},
+            {"type": "tab", "name": "Slicer", "suffix": "_slicer",
+             "template": "octoprint_ai_slicer.jinja2", "custom_bindings": True},
             {"type": "settings", "name": "AI Print", "custom_bindings": True},
         ]
 
@@ -118,7 +130,8 @@ class OctoPrintAIPlugin(
         return True
 
     def get_assets(self):
-        return {"js": ["js/octoprint_ai.js"], "css": ["css/octoprint_ai.css"]}
+        return {"js": ["js/octoprint_ai.js", "js/slicer.js"],
+                "css": ["css/octoprint_ai.css", "css/slicer.css"]}
 
     def is_blueprint_csrf_protected(self):
         return True
@@ -138,7 +151,7 @@ class OctoPrintAIPlugin(
         ]
 
     def get_body_sizes(self, current, *args, **kwargs):
-        return [("POST", r"/transcribe", MAX_AUDIO_BYTES)]
+        return [("POST", r"/transcribe", MAX_AUDIO_BYTES), ("POST", r"/slicer/import", MAX_IMPORT)]
 
     # Helpers
 
@@ -385,6 +398,112 @@ class OctoPrintAIPlugin(
     def cancel_job(self, job_id):
         self._jobs.cancel(job_id)
         return {}
+
+    # Slicing
+
+    @route("/slicer", methods=["GET"])
+    @_api(USE)
+    @Permissions.SLICE.require(403)
+    def slicer_setup(self):
+        return {
+            "printers": self._worker.slicer("printers", {}),
+            "profiles": self._profiles.list(current_user.get_id()),
+            "models": self._store.approved_models(),
+            "fields": FIELDS,
+        }
+
+    @route("/slicer/choices", methods=["POST"])
+    @_api(USE)
+    @Permissions.SLICE.require(403)
+    def slicer_choices(self):
+        return self._worker.slicer("choices", {"printer": _text(_body(), "printer", 250)})
+
+    @staticmethod
+    def _selection(data):
+        return {key: _text(data, key, 250) for key in ("printer", "quality", "filament")}
+
+    @route("/slicer/defaults", methods=["POST"])
+    @_api(USE)
+    @Permissions.SLICE.require(403)
+    def slicer_defaults(self):
+        return self._worker.slicer("defaults", self._selection(_body()))
+
+    @route("/slicer/import", methods=["POST"])
+    @_api(USE)
+    @Permissions.SLICE.require(403)
+    def slicer_import(self):
+        selection = self._selection(flask.request.args)
+        defaults = self._worker.slicer("defaults", selection)
+        return import_profile(flask.request.get_data(), defaults["settings"] | {
+            "nozzle_diameter": defaults["nozzle"]
+        }, selection)
+
+    @route("/slicer/profiles", methods=["POST"])
+    @_api(USE)
+    @Permissions.SLICE.require(403)
+    def slicer_save(self):
+        data = _body()
+        selection = self._selection(data)
+        defaults = self._worker.slicer("defaults", selection)
+        settings = validate(data.get("overrides"), defaults["settings"] | {
+            "nozzle_diameter": defaults["nozzle"]
+        })
+        return self._profiles.save(current_user.get_id(), _text(data, "id", 32, required=False),
+                                   _text(data, "name", 80), selection, settings, data.get("cura"))
+
+    @route("/slicer/profiles/<identifier>", methods=["DELETE"])
+    @_api(USE)
+    @Permissions.SLICE.require(403)
+    def slicer_delete(self, identifier):
+        self._profiles.delete(current_user.get_id(), identifier)
+        return {}
+
+    @route("/slicer/slice", methods=["POST"])
+    @_api(USE)
+    @Permissions.SLICE.require(403)
+    @Permissions.FILES_UPLOAD.require(403)
+    def slicer_start(self):
+        data = _body()
+        project = _text(data, "project", 32)
+        number = data.get("number")
+        if type(number) is not int or number < 1:
+            raise UserError("Choose an approved version.")
+        version = self._store.version(project, number)
+        if not version["approved"] or not version["report"].get("passed"):
+            raise UserError("Approve a version that passes the print checks first.")
+        selection = self._selection(data)
+        owner = current_user.get_id()
+        stl = self._store.file(project, number, "model.stl")
+
+        def work(progress, begin_save):
+            progress("Slicing with PrusaSlicer")
+            code = self._worker.slicer("slice", {
+                "selection": selection, "overrides": data.get("overrides"),
+                "stl": base64.b64encode(stl).decode("ascii")
+            })
+            info = {}
+            for key, pattern in (("duration", rb"estimated printing time \(normal mode\)"),
+                                 ("filament", rb"filament used \[g\]")):
+                match = re.search(rb"^; " + pattern + rb" = ([^\r\n]+)", code, re.M)
+                if match:
+                    info[key] = match[1].decode("utf-8", "replace")
+            begin_save()
+            name = f"AI-{project[:8]}-v{number}-{uuid.uuid4().hex[:10]}.gcode"
+            info["path"] = self._file_manager.add_file(
+                "local", name, StreamWrapper(name, io.BytesIO(code)), allow_overwrite=False, user=owner
+            )
+            return info
+
+        return {"job": self._slices.start(work)}
+
+    @route("/slicer/jobs/<job_id>", methods=["GET"])
+    @_api(USE)
+    @Permissions.SLICE.require(403)
+    def slicer_status(self, job_id):
+        job = self._slices.get(job_id)
+        if not job:
+            raise NotFound("Slice no longer tracked. Check OctoPrint Files.")
+        return job
 
     # Saved parts
 

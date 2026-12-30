@@ -28,7 +28,10 @@ def test_approval_is_per_version_and_needs_passed_checks(tmp_path):
     store = Store(str(tmp_path))
     project, _ = add(store)
     add(store, project, passed=False)
+    add(store, project)
+    assert store.approved_models() == []
     store.approve(project, 1)
+    assert store.approved_models() == [{"project": project, "number": 1, "title": "Cube"}]
     assert store.version(project, 1)["approved"]
     with pytest.raises(ValueError):
         store.approve(project, 2)
