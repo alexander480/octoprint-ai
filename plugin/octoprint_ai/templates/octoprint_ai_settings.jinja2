@@ -1,0 +1,39 @@
+<div class="aip-settings">
+    <h3>OpenAI key</h3>
+    <p data-bind="visible: keySaved">A key is saved. It is never shown again, here or anywhere else.</p>
+    <p data-bind="visible: !keySaved()">No key is saved yet. Create one at platform.openai.com. A ChatGPT subscription does not include one.</p>
+    <form class="form-inline" data-bind="submit: saveKey">
+        <label class="aip-hidden-label" for="aip_key">New OpenAI key</label>
+        <input type="password" id="aip_key" class="input-xlarge" autocomplete="off" placeholder="Paste a new key" data-bind="textInput: newKey">
+        <button type="submit" class="btn btn-primary" data-bind="enable: newKey().trim()">Save key</button>
+        <button type="button" class="btn" data-bind="visible: keySaved, click: removeKey">Remove key</button>
+    </form>
+    <p role="status" data-bind="visible: keyMessage, text: keyMessage"></p>
+    <p class="muted">OctoPrint keeps the key as plain text in its config file, and OctoPrint backups contain it. Use a separate key with a spending limit, and do not share those backups.</p>
+
+    <h3>Defaults</h3>
+    <form class="form-horizontal" data-bind="with: pluginSettings">
+        <div class="control-group">
+            <label class="control-label" for="aip_material">Material</label>
+            <div class="controls"><input type="text" id="aip_material" class="input-small" data-bind="value: material"></div>
+        </div>
+        <div class="control-group">
+            <label class="control-label" for="aip_model_default">Model</label>
+            <div class="controls">
+                <input type="text" id="aip_model_default" class="input-medium" data-bind="value: model">
+                <span class="help-block">Used until someone picks another model on the AI Print tab.</span>
+            </div>
+        </div>
+    </form>
+    <p class="muted">Bed size and nozzle come from the current printer profile. Click Save below to keep these two.</p>
+
+    <h3>Instructions for the model</h3>
+    <p>This is the full system prompt sent with every request. Names in braces, such as {bed_x}, are filled in from your printer.</p>
+    <label class="aip-hidden-label" for="aip_prompt_text">System prompt</label>
+    <textarea id="aip_prompt_text" class="aip-prompt-text" rows="18" spellcheck="false" data-bind="textInput: promptText"></textarea>
+    <p>
+        <button type="button" class="btn btn-primary" data-bind="click: saveEditedPrompt, enable: promptText().trim()">Save instructions</button>
+        <button type="button" class="btn" data-bind="click: restorePrompt, enable: promptText() !== defaultPrompt()">Restore the original</button>
+        <span role="status" data-bind="text: promptMessage"></span>
+    </p>
+</div>

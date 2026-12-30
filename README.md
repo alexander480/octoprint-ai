@@ -10,18 +10,47 @@ Both developers can run the same pinned OctoPrint image on their own computer. E
    ```sh
    git clone https://github.com/alexander480/octoprint-ai.git
    cd octoprint-ai
-   docker compose up -d
+   docker compose up -d --build
    ```
 
 3. Open [OctoPrint](http://127.0.0.1:8088), finish the setup wizard, and create your own local admin account.
 4. Open **Settings → Virtual Printer**, enable it, and save. In the Connection panel select **VIRTUAL** as the serial port and click **Connect**. Refresh the page if the port list does not update.
 5. Run `docker compose logs octoprint` and look for **OctoPrint AI development plugin is running**.
 
-If port 8088 is busy, add `OCTOPRINT_PORT=8089` to a local `.env` file, rerun `docker compose up -d`, and use port 8089.
+If port 8088 is busy, add `OCTOPRINT_PORT=8089` to a local `.env` file, rerun `docker compose up -d --build`, and use port 8089.
+
+## AI Print
+
+The **AI Print** tab turns a description into a 3D model:
+
+1. In **Settings → AI Print**, save an OpenAI API key. Use a separate key with a spending limit.
+2. Open the **AI Print** tab, pick a model, and type or say what you want to print.
+3. GPT writes OpenSCAD code. The worker builds an STL from it and checks that it is solid, has no loose parts, and fits the printer. Problems go back to GPT, up to three tries in total.
+4. Ask for a change in words, or edit the sizes directly, which uses no OpenAI credit. Each edit is saved as a new version.
+5. Approve a version or download its STL or OpenSCAD code.
+
+Slicing and printing are not part of this yet.
+
+**The key.** Only the OctoPrint server uses it, and it is never sent back to the browser. OctoPrint stores it as plain text in its config file, so OctoPrint backups contain it too. Do not share those backups.
+
+**The system prompt** is [`plugin/octoprint_ai/prompts/system_prompt.md`](plugin/octoprint_ai/prompts/system_prompt.md). Edit that file to change it for everyone, or edit it in **Settings → AI Print** to try something on your own instance. Clearing the text there goes back to the file.
+
+**Voice** needs a browser microphone, which browsers only allow on `localhost`, `127.0.0.1`, or HTTPS.
+
+**The worker** runs the generated code in its own container, with no internet access and without the key.
+
+## Tests
+
+```sh
+docker compose run --rm --build plugin-tests
+docker compose run --rm --build worker-tests
+```
+
+The tests do not call OpenAI or need a key.
 
 ## Develop together
 
-Create a branch for each change with `git switch -c your-feature`. Edit `plugin/octoprint_ai.py` in your own checkout, then run `docker compose restart octoprint` to reload it. The container reads the source directly from the checkout. After pulling your teammate's changes, restart the same way.
+Create a branch for each change with `git switch -c your-feature`. Edit the plugin in `plugin/octoprint_ai/` in your own checkout, then run `docker compose restart octoprint` to reload it. After changing `worker/`, run `docker compose up -d --build`. The container reads the source directly from the checkout. After pulling your teammate's changes, run `docker compose up -d --build` and then `docker compose restart octoprint`.
 
 Push your branch and open a pull request against `main`. Collaborators with write access can push branches directly. Contributors can also fork the repository and open a pull request from their fork.
 

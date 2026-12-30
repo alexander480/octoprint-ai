@@ -1,0 +1,73 @@
+/* Fonts, buttons and inputs come from OctoPrint, so themes keep working.
+   Only the stage has a look of its own. */
+.aip {
+    --aip-stage: #d9e0e6;
+    --aip-dimension: #1c5d99;
+    --aip-line: rgba(127, 140, 153, 0.4);
+    container-type: inline-size;
+}
+
+.aip h2 { font-size: 22px; line-height: 1.25; margin: 0 0 4px; }
+.aip h3 { font-size: 15px; line-height: 1.3; margin: 20px 0 6px; }
+.aip h3 label { font: inherit; margin: 0; }
+.aip p { max-width: 70ch; }
+.aip textarea { box-sizing: border-box; width: 100%; resize: vertical; margin-bottom: 8px; }
+.aip :focus-visible { outline: 2px solid var(--aip-dimension); outline-offset: 2px; }
+
+.aip .btn[disabled], .aip-settings .btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+
+.aip-hidden-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.aip-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 10px; }
+.aip-head .btn { flex: none; }
+.aip-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.aip-examples { list-style: none; margin: 10px 0 0; }
+.aip-examples .btn-link, .aip-recent .btn-link { padding: 2px 0; text-align: left; white-space: normal; }
+.aip-recent ul { list-style: none; margin: 0; }
+
+.aip-model { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.aip-model label, .aip-model select, .aip-model input { margin: 0; }
+
+.aip-question { border-left: 4px solid var(--aip-dimension); padding: 2px 0 2px 14px; margin: 16px 0; }
+.aip-question label { font-size: 16px; line-height: 1.4; }
+
+.aip-stage { position: relative; height: min(440px, 65vh); min-height: 280px; background: var(--aip-stage); border-radius: 4px; overflow: hidden; }
+.aip-viewer { position: absolute; inset: 0; }
+.aip-viewer canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.aip-viewer canvas:active { cursor: grabbing; }
+.aip-dimension { position: absolute; top: 0; left: 0; padding: 1px 6px; border-radius: 2px; background: var(--aip-dimension); color: #fff; font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.aip-dimension[hidden] { display: none; }
+.aip-reset { position: absolute; top: 10px; right: 10px; }
+.aip-stage-note { position: absolute; inset: auto 16px 16px; margin: 0; color: #1f2a33; }
+.aip-progress { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #1f2a33; color: #fff; }
+.aip-progress span { flex: 1; font-variant-numeric: tabular-nums; }
+
+.aip-panel { margin-top: 14px; }
+.aip-versions { display: flex; flex-wrap: wrap; gap: 6px; }
+.aip-made-from { margin: 8px 0 0; overflow-wrap: anywhere; }
+
+.aip-sizes { display: grid; grid-template-columns: 1fr 96px; gap: 6px 12px; align-items: center; margin-bottom: 10px; }
+.aip-sizes label { margin: 0; }
+.aip-sizes small { display: block; }
+.aip-sizes input { box-sizing: border-box; width: 100%; height: 30px; margin: 0; text-align: right; }
+.aip-sizes input.aip-changed { border-color: var(--aip-dimension); box-shadow: inset 0 0 0 1px var(--aip-dimension); }
+
+.aip-checks { list-style: none; margin: 0; }
+.aip-checks li { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--aip-line); }
+.aip-checks li:last-child { border-bottom: 0; }
+.aip-checks i { width: 16px; line-height: 20px; text-align: center; }
+.aip-ok i { color: #2f7d32; }
+.aip-warn i { color: #a15c00; }
+.aip-bad i { color: #b3261e; }
+
+.aip-approve { margin-top: 20px; }
+
+@container (min-width: 780px) {
+    .aip-work:has(.aip-panel) { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; align-items: start; }
+    .aip-work:has(.aip-panel) .aip-stage { position: sticky; top: 50px; height: min(600px, 75vh); }
+    .aip-panel { margin-top: 0; }
+}
+
+.aip-settings .aip-prompt-text { box-sizing: border-box; width: 100%; font-family: monospace; font-size: 12px; line-height: 1.5; }
+.aip-settings p { max-width: 75ch; }
