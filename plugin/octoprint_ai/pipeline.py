@@ -39,7 +39,7 @@ def failed_checks(report):
     )
 
 
-def generate(ask, build, message, progress=lambda text: None):
+def generate(ask, build, message, progress=lambda text: None, allow_assembly=False):
     """
     ask(messages) returns a design. build(code, expected_size, part_count) returns (stl, report).
 
@@ -61,6 +61,12 @@ def generate(ask, build, message, progress=lambda text: None):
             if built:
                 return built
             return {"question": design["question"] or "Can you describe the part in more detail?"}
+        if design.get("assembly_requirements") and not allow_assembly:
+            return {
+                "question": "This design needs assembly or extra supplies. "
+                "Ask for a print-in-place alternative or select Allow extra parts or assembly and confirm.",
+                "assembly_requirements": design["assembly_requirements"],
+            }
 
         progress("Building and checking the model")
         try:

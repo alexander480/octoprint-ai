@@ -4,11 +4,24 @@ import math
 import re
 
 _ASSIGNMENT = re.compile(
-    r"^(?P<before>\s*(?P<name>[A-Za-z_]\w*)\s*=\s*)(?P<value>[-+]?(?:\d+\.?\d*|\.\d+))"
+    r"^(?P<before>\s*(?P<name>[A-Za-z_]\w*)\s*=\s*)(?P<value>[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)"
     r"(?P<after>\s*;[ \t]*(?://[ \t]*(?P<comment>.*))?)$"
 )
 _RANGE = re.compile(r"^\[\s*([-\d.]+)\s*:\s*(?:[-\d.]+\s*:\s*)?([-\d.]+)\s*\]\s*")
 _NOISE = re.compile(r'"(?:\\.|[^"\\])*"|//.*$')
+_GROUP = re.compile(r"^\{(overall|structure|fit|details)\}\s*")
+_SCALED_START = "// AI Print uniform scale\nmodule aip_unscaled_model() {\n"
+
+
+def _group(name):
+    parts = set(name.lower().split("_"))
+    if parts & {"hole", "screw", "gap", "clearance", "slot", "pin", "socket", "thread", "fit"}:
+        return "fit"
+    if parts & {"wall", "base", "floor", "lip", "rib", "support", "thickness"}:
+        return "structure"
+    if name in {"width", "depth", "height", "length", "diameter", "radius", "size"} or "overall" in parts:
+        return "overall"
+    return "details"
 
 
 def _top_level_sizes(lines):
@@ -41,19 +54,47 @@ def read_parameters(code):
                 low, high = float(limits[1]), float(limits[2])
             except ValueError:
                 low = high = None
+        group = _GROUP.match(label)
+        if group:
+            label = label[group.end():]
         parameters[name] = {
             "name": name,
             "label": label or name.replace("_", " ").capitalize(),
             "value": float(match["value"]),
             "min": low,
             "max": high,
+            "group": group[1] if group else _group(name),
         }
     return list(parameters.values())
 
 
-def _format(value):
-    text = f"{value:.4f}".rstrip("0").rstrip(".")
-    return "0" if text in ("-0", "") else text
+def scale_percent(value):
+    try:
+        percent = float(value)
+    except (TypeError, ValueError, OverflowError):
+        percent = 0
+    if isinstance(value, bool) or not 1 <= percent <= 1000:
+        raise ValueError("Scale must be between 1% and 1000%.")
+    return percent
+
+
+def _scale_footer(percent):
+    factor = repr(percent / 100)
+    return f"\n}}\nscale([{factor}, {factor}, {factor}]) aip_unscaled_model();\n"
+
+
+def scaled_code(source, percent):
+    if percent == 100:
+        return source
+    return _SCALED_START + source.rstrip("\n") + _scale_footer(percent)
+
+
+def unscaled_code(code, percent):
+    if percent != 100:
+        footer = _scale_footer(percent)
+        if code.startswith(_SCALED_START) and code.endswith(footer):
+            return code[len(_SCALED_START):-len(footer)] + "\n"
+    return code
 
 
 def change_parameters(code, values):
@@ -64,7 +105,7 @@ def change_parameters(code, values):
     for name, value in values.items():
         try:
             number = float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"{name} must be a number.") from None
         if isinstance(value, bool) or not math.isfinite(number) or abs(number) > 100_000:
             raise ValueError(f"{name} must be a sensible number.")
@@ -75,7 +116,8 @@ def change_parameters(code, values):
     for index, match in list(_top_level_sizes(lines)):
         if match["name"] in numbers:
             found.add(match["name"])
-            lines[index] = match["before"] + _format(numbers[match["name"]]) + match["after"]
+            text = repr(numbers[match["name"]]).removesuffix(".0")
+            lines[index] = match["before"] + text + match["after"]
     missing = set(numbers) - found
     if missing:
         raise ValueError(f"The code has no size called {', '.join(sorted(missing))}.")

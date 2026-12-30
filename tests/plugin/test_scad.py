@@ -29,6 +29,7 @@ def test_reads_only_top_level_numbers():
         "value": 80,
         "min": 40,
         "max": 150,
+        "group": "overall",
     }
     assert found["wall_thickness"]["label"] == "Wall thickness"
     assert (found["angle"]["value"], found["angle"]["min"], found["angle"]["max"]) == (-15.5, -30, 0)
@@ -42,6 +43,23 @@ def test_changes_only_what_was_asked():
 def test_whole_numbers_keep_their_zeros():
     assert "width = 100;" in scad.change_parameters(CODE, {"width": 100})
     assert "width = 0;" in scad.change_parameters(CODE, {"width": 0})
+
+
+def test_parameter_groups_and_scale_preserve_exact_editable_source():
+    source = "w = 4; // [1:8] {overall} Width (mm)\nhole_depth = 2;\ncube(w);\n"
+    changed = scad.change_parameters(source, {"w": 4.123456})
+    wrapped = scad.scaled_code(changed, 125.5)
+    assert "scale([1.255, 1.255, 1.255])" in wrapped
+    assert scad.unscaled_code(wrapped, 125.5) == changed
+    width, hole = scad.read_parameters(changed)
+    assert (width["label"], width["value"], width["group"]) == ("Width (mm)", 4.123456, "overall")
+    assert hole["group"] == "fit"
+
+
+@pytest.mark.parametrize("value", [0, 1001, float("nan"), True, None])
+def test_invalid_scale_is_rejected(value):
+    with pytest.raises(ValueError, match="Scale must be"):
+        scad.scale_percent(value)
 
 
 @pytest.mark.parametrize(

@@ -24,7 +24,9 @@ def test_every_placeholder_in_the_shipped_prompt_is_filled():
     path = os.path.join(os.path.dirname(octoprint_ai.__file__), "prompts", "system_prompt.md")
     with open(path, encoding="utf-8") as f:
         names = set(re.findall(r"\{(\w+)\}", f.read()))
-    assert names == {"bed_x", "bed_y", "bed_z", "bed_shape", "nozzle", "material"}
+    assert names == {
+        "bed_x", "bed_y", "bed_z", "bed_shape", "nozzle", "material", "overall", "structure", "fit", "details"
+    }
 
 
 def test_no_name_clashes_with_what_octoprint_injects():

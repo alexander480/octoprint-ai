@@ -19,7 +19,7 @@ def report(passed):
     }
 
 
-def run(designs, builds):
+def run(designs, builds, **options):
     """Plays back saved GPT answers and build results."""
     asked = []
     designs, builds = iter(designs), iter(builds)
@@ -35,7 +35,7 @@ def run(designs, builds):
         return result
 
     message = pipeline.first_message("a box")
-    return asked, lambda: pipeline.generate(ask, build, message)
+    return asked, lambda: pipeline.generate(ask, build, message, **options)
 
 
 def test_first_try_works():
@@ -75,6 +75,14 @@ def test_last_buildable_model_is_kept_when_none_pass():
 def test_question_is_returned():
     _, go = run([design("", "needs_clarification", "Which phone?")], [])
     assert go() == {"question": "Which phone?"}
+
+
+def test_assembly_is_disclosed_and_requires_opt_in():
+    answer = {**design("a"), "assembly_requirements": ["Two M3 screws to join the halves"]}
+    _, go = run([answer], [])
+    assert go()["assembly_requirements"] == answer["assembly_requirements"]
+    _, go = run([answer], [(b"stl", report(True))], allow_assembly=True)
+    assert go()["design"] == answer
 
 
 def test_worker_outage_does_not_spend_more_gpt_calls():

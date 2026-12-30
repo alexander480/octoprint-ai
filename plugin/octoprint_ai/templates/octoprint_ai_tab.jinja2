@@ -1,3 +1,12 @@
+{% macro model_picker(context) %}
+<div class="aip-model">
+    <label for="aip_model_{{ context }}">Model</label>
+    <select id="aip_model_{{ context }}" data-bind="options: modelOptions, value: modelChoice, valueAllowUnset: true, disable: busy"></select>
+    <input type="text" aria-label="Model name" placeholder="Model name" data-bind="visible: modelChoice() === OTHER, textInput: customModel, disable: busy">
+    <span class="text-error" data-bind="visible: modelsError, text: modelsError"></span>
+</div>
+{% endmacro %}
+
 <div class="aip" data-bind="visible: !allowed()"><p>Log in with an account that may use AI Print.</p></div>
 
 <div class="aip" data-bind="visible: allowed">
@@ -10,23 +19,50 @@
         <button type="button" class="btn btn-small" data-bind="click: refresh">Check again</button>
     </div>
 
+    <!-- ko if: version -->
     <div class="aip-head">
-        <!-- ko if: version -->
         <div>
             <h2 data-bind="text: version().title"></h2>
             <p data-bind="text: version().summary"></p>
+            <p class="muted"><span data-bind="text: sizeText() + ' mm'"></span> · <span data-bind="text: versionCost"></span></p>
+            <!-- ko if: Array.isArray(version().assembly_requirements) -->
+            <!-- ko if: version().assembly_requirements.length -->
+            <div class="alert aip-assembly">
+                <strong>Assembly or extra supplies required</strong>
+                <ul data-bind="foreach: version().assembly_requirements"><li data-bind="text: $data"></li></ul>
+            </div>
+            <!-- /ko -->
+            <!-- ko ifnot: version().assembly_requirements.length -->
+            <p>No extra supplies or assembly required.</p>
+            <!-- /ko -->
+            <!-- /ko -->
+            <!-- ko ifnot: Array.isArray(version().assembly_requirements) -->
+            <p class="muted">Assembly requirements unavailable for this version.</p>
+            <!-- /ko -->
         </div>
         <button type="button" class="btn" data-bind="click: newPart, disable: busy">New part</button>
-        <!-- /ko -->
-        <!-- ko ifnot: version -->
-        <h2>What do you want to print?</h2>
-        <!-- /ko -->
+    </div>
+    <!-- /ko -->
+
+    <div class="aip-stage">
+        <div id="aip_viewer" class="aip-viewer" role="img" data-bind="attr: {'aria-label': version() ? '3D view of ' + version().title + ', ' + sizeText() + ' mm' : 'Empty printer bed'}"></div>
+        <button type="button" class="btn btn-small aip-reset" data-bind="visible: version, click: resetView">Reset view</button>
+        <p class="aip-stage-note" data-bind="visible: viewerError, text: viewerError"></p>
+        <div class="aip-progress" role="status" data-bind="visible: busy">
+            <strong data-bind="text: progress"></strong>
+            <span data-bind="text: seconds() + ' s'"></span>
+            <button type="button" class="btn btn-small" data-bind="click: cancel, enable: jobState() === 'running'">Cancel</button>
+        </div>
     </div>
 
     <!-- ko ifnot: version -->
     <form class="aip-compose" data-bind="submit: generate">
-        <label class="aip-hidden-label" for="aip_prompt">Describe the part</label>
-        <textarea id="aip_prompt" rows="3" maxlength="4000" placeholder="Say what it is for, and any sizes that matter in mm" data-bind="textInput: prompt, disable: busy"></textarea>
+        <h2><label for="aip_prompt">What do you want to print?</label></h2>
+        <div class="aip-compose-row">
+            <textarea id="aip_prompt" rows="3" maxlength="4000" placeholder="Say what it is for, and any sizes that matter in mm" data-bind="textInput: prompt, disable: busy"></textarea>
+            {{ model_picker("new") }}
+        </div>
+        <label class="checkbox aip-assembly-choice"><input type="checkbox" data-bind="checked: allowAssembly, disable: busy"> Allow extra parts or assembly</label>
         <div class="aip-actions">
             <button type="submit" class="btn btn-primary" data-bind="enable: canGenerate">Design it</button>
             <button type="button" class="btn" data-bind="click: function() { toggleVoice('prompt') }, enable: voiceAvailable && !busy(), attr: {title: voiceTitle}, css: {'btn-danger': recordingFor() === 'prompt'}"><i class="fas fa-microphone" aria-hidden="true"></i> <span data-bind="text: voiceLabel('prompt')"></span></button>
@@ -37,17 +73,13 @@
     </form>
     <!-- /ko -->
 
-    <div class="aip-model">
-        <label for="aip_model">Model</label>
-        <select id="aip_model" data-bind="options: modelOptions, value: modelChoice, valueAllowUnset: true, disable: busy"></select>
-        <input type="text" aria-label="Model name" placeholder="Model name" data-bind="visible: modelChoice() === OTHER, textInput: customModel, disable: busy">
-        <span class="text-error" data-bind="visible: modelsError, text: modelsError"></span>
-    </div>
-
     <div class="alert alert-error" role="alert" data-bind="visible: error, text: error"></div>
+
+    <p class="muted" role="status" data-bind="visible: lastUsage, text: lastUsage"></p>
 
     <form class="aip-question" data-bind="visible: question, submit: sendAnswer">
         <label for="aip_answer" data-bind="text: question"></label>
+        <ul data-bind="visible: questionParts().length, foreach: questionParts"><li data-bind="text: $data"></li></ul>
         <textarea id="aip_answer" rows="2" maxlength="4000" data-bind="textInput: answer, disable: busy"></textarea>
         <div class="aip-actions">
             <button type="submit" class="btn btn-primary" data-bind="enable: answer().trim() && ready()">Answer and continue</button>
@@ -55,77 +87,87 @@
         </div>
     </form>
 
-    <div class="aip-work">
-        <div class="aip-stage">
-            <div id="aip_viewer" class="aip-viewer" role="img" data-bind="attr: {'aria-label': version() ? '3D view of ' + version().title + ', ' + sizeText() + ' mm' : 'Empty printer bed'}"></div>
-            <button type="button" class="btn btn-small aip-reset" data-bind="visible: version, click: resetView">Reset view</button>
-            <p class="aip-stage-note" data-bind="visible: viewerError, text: viewerError"></p>
-            <div class="aip-progress" role="status" data-bind="visible: busy">
-                <strong data-bind="text: progress"></strong>
-                <span data-bind="text: seconds() + ' s'"></span>
-                <button type="button" class="btn btn-small" data-bind="click: cancel, enable: jobState() === 'running'">Cancel</button>
-            </div>
+    <!-- ko if: version -->
+    <div class="aip-panel">
+        <div class="aip-versions" role="group" aria-label="Versions" data-bind="foreach: project().versions">
+            <button type="button" class="btn btn-small" data-bind="click: function() { $parent.showVersion($data, true) }, disable: $parent.busy, css: {active: $parent.version().number === number}, attr: {'aria-pressed': $parent.version().number === number ? 'true' : 'false', title: prompt}">
+                v<span data-bind="text: number"></span>
+                <i class="fas fa-check" data-bind="visible: approved"></i><span class="aip-hidden-label" data-bind="visible: approved">approved</span>
+            </button>
         </div>
+        <p class="aip-made-from" data-bind="text: version().prompt"></p>
 
-        <!-- ko if: version -->
-        <div class="aip-panel">
-            <div class="aip-versions" role="group" aria-label="Versions" data-bind="foreach: project().versions">
-                <button type="button" class="btn btn-small" data-bind="click: function() { $parent.showVersion($data, true) }, disable: $parent.busy, css: {active: $parent.version().number === number}, attr: {'aria-pressed': $parent.version().number === number ? 'true' : 'false', title: prompt}">
-                    v<span data-bind="text: number"></span>
-                    <i class="fas fa-check" data-bind="visible: approved"></i><span class="aip-hidden-label" data-bind="visible: approved">approved</span>
-                </button>
-            </div>
-            <p class="aip-made-from" data-bind="text: version().prompt"></p>
-
-            <form data-bind="submit: requestChange">
-                <h3><label for="aip_change">Change something</label></h3>
+        <form data-bind="submit: requestChange">
+            <h3><label for="aip_change">Change something</label></h3>
+            <div class="aip-compose-row">
                 <textarea id="aip_change" rows="2" maxlength="4000" placeholder="Make the base wider and round the corners" data-bind="textInput: change, disable: busy"></textarea>
-                <div class="aip-actions">
-                    <button type="submit" class="btn btn-primary" data-bind="enable: canChange">Make the change</button>
-                    <button type="button" class="btn" data-bind="click: function() { toggleVoice('change') }, enable: voiceAvailable && !busy(), attr: {title: voiceTitle}, css: {'btn-danger': recordingFor() === 'change'}"><i class="fas fa-microphone" aria-hidden="true"></i> <span data-bind="text: voiceLabel('change')"></span></button>
-                </div>
-            </form>
-
-            <form data-bind="visible: sizes().length, submit: rebuild">
-                <h3>Sizes</h3>
-                <div class="aip-sizes" data-bind="foreach: sizes">
-                    <label data-bind="attr: {for: 'aip_size_' + name}"><span data-bind="text: label"></span> <small class="muted" data-bind="visible: hint, text: hint"></small></label>
-                    <input type="number" step="any" data-bind="textInput: value, disable: $parent.busy, attr: {id: 'aip_size_' + name}, css: {'aip-changed': isChanged}">
-                </div>
-                <button type="submit" class="btn" data-bind="enable: canRebuild">Rebuild with these sizes</button>
-                <small class="muted">Uses no OpenAI credit</small>
-            </form>
-
-            <h3>Print checks</h3>
-            <ul class="aip-checks" data-bind="foreach: version().report.checks">
-                <li data-bind="css: {'aip-ok': ok, 'aip-warn': !ok && !blocking, 'aip-bad': !ok && blocking}">
-                    <i data-bind="css: ok ? 'fas fa-check' : (blocking ? 'fas fa-times' : 'fas fa-exclamation-triangle')" aria-hidden="true"></i>
-                    <span><strong data-bind="text: (ok ? '' : (blocking ? 'Failed: ' : 'Check this: ')) + label"></strong><br><span data-bind="text: detail"></span></span>
-                </li>
-            </ul>
-
-            <div data-bind="visible: version().assumptions.length">
-                <h3>What the model assumed</h3>
-                <ul data-bind="foreach: version().assumptions"><li data-bind="text: $data"></li></ul>
+                {{ model_picker("edit") }}
             </div>
-
-            <div class="aip-approve">
-                <!-- ko if: approved -->
-                <p><strong>Approved.</strong> Slicing is not part of AI Print yet. Download the STL and open it in your slicer.</p>
-                <!-- /ko -->
-                <!-- ko ifnot: approved -->
-                <button type="button" class="btn btn-success" data-bind="click: approve, enable: passed() && !busy()">Approve this version</button>
-                <p data-bind="visible: !passed()">Fix the failed checks before approving. Ask for a change or adjust the sizes.</p>
-                <!-- /ko -->
-                <p>
-                    <a class="btn btn-small" data-bind="attr: {href: stlUrl}">Download STL</a>
-                    <a class="btn btn-small" data-bind="attr: {href: scadUrl}">Download code</a>
-                    <button type="button" class="btn btn-small" data-bind="click: deleteProject, disable: busy">Delete part</button>
-                </p>
+            <label class="checkbox aip-assembly-choice"><input type="checkbox" data-bind="checked: allowAssembly, disable: busy"> Allow extra parts or assembly</label>
+            <div class="aip-actions">
+                <button type="submit" class="btn btn-primary" data-bind="enable: canChange">Make the change</button>
+                <button type="button" class="btn" data-bind="click: function() { toggleVoice('change') }, enable: voiceAvailable && !busy(), attr: {title: voiceTitle}, css: {'btn-danger': recordingFor() === 'change'}"><i class="fas fa-microphone" aria-hidden="true"></i> <span data-bind="text: voiceLabel('change')"></span></button>
             </div>
+        </form>
+
+        <form data-bind="submit: rebuild">
+            <h3>Sizes</h3>
+            <p class="muted" data-bind="visible: sizes().length && scale().value() != 100">These are source dimensions before overall scaling.</p>
+            <p class="muted" data-bind="visible: !sizes().length">This model has no editable dimensions. You can still scale it below.</p>
+            <div data-bind="foreach: sizeGroups">
+                <fieldset class="aip-size-group">
+                    <legend data-bind="text: title"></legend>
+                    <div data-bind="foreach: fields">
+                        <div class="aip-size-row">
+                            <label data-bind="attr: {for: 'aip_size_' + name}, text: label"></label>
+                            <input type="range" data-bind="attr: {min: min, max: max, step: step, 'aria-label': label + ' slider'}, value: slider, valueUpdate: 'input', disable: $root.busy">
+                            <input type="number" step="any" data-bind="textInput: value, disable: $root.busy, attr: {id: 'aip_size_' + name}, css: {'aip-changed': isChanged}">
+                        </div>
+                    </div>
+                </fieldset>
+            </div>
+            <fieldset class="aip-size-group">
+                <legend>Overall scale</legend>
+                <div class="aip-size-row" data-bind="with: scale">
+                    <label for="aip_scale">Uniform scale (%)</label>
+                    <input type="range" aria-label="Uniform scale percentage slider" data-bind="attr: {min: min, max: max, step: step}, value: slider, valueUpdate: 'input', disable: $root.busy">
+                    <input id="aip_scale" type="number" min="1" max="1000" step="any" data-bind="textInput: value, disable: $root.busy, css: {'aip-changed': isChanged}">
+                </div>
+                <p class="muted" data-bind="visible: scale().value() != 100">Scaling also changes holes and clearances. Check the fit of any required hardware.</p>
+            </fieldset>
+            <button type="submit" class="btn" data-bind="enable: canRebuild">Rebuild with these sizes</button>
+            <small class="muted">Uses no OpenAI credit</small>
+        </form>
+
+        <h3>Print checks</h3>
+        <ul class="aip-checks" data-bind="foreach: version().report.checks">
+            <li data-bind="css: {'aip-ok': ok, 'aip-warn': !ok && !blocking, 'aip-bad': !ok && blocking}">
+                <i data-bind="css: ok ? 'fas fa-check' : (blocking ? 'fas fa-times' : 'fas fa-exclamation-triangle')" aria-hidden="true"></i>
+                <span><strong data-bind="text: (ok ? '' : (blocking ? 'Failed: ' : 'Check this: ')) + label"></strong><br><span data-bind="text: detail"></span></span>
+            </li>
+        </ul>
+
+        <div data-bind="visible: version().assumptions.length">
+            <h3>What the model assumed</h3>
+            <ul data-bind="foreach: version().assumptions"><li data-bind="text: $data"></li></ul>
         </div>
-        <!-- /ko -->
+
+        <div class="aip-approve">
+            <!-- ko if: approved -->
+            <p><strong>Approved.</strong> Slicing is not part of AI Print yet. Download the STL and open it in your slicer.</p>
+            <!-- /ko -->
+            <!-- ko ifnot: approved -->
+            <button type="button" class="btn btn-success" data-bind="click: approve, enable: passed() && !busy()">Approve this version</button>
+            <p data-bind="visible: !passed()">Fix the failed checks before approving. Ask for a change or adjust the sizes.</p>
+            <!-- /ko -->
+            <p>
+                <a class="btn btn-small" data-bind="attr: {href: stlUrl}">Download STL</a>
+                <a class="btn btn-small" data-bind="attr: {href: scadUrl}">Download code</a>
+                <button type="button" class="btn btn-small" data-bind="click: deleteProject, disable: busy">Delete part</button>
+            </p>
+        </div>
     </div>
+    <!-- /ko -->
 
     <div class="aip-recent" data-bind="visible: !version() && recent().length">
         <h3>Earlier parts</h3>

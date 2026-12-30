@@ -16,6 +16,7 @@ DESIGN_SCHEMA = {
         "title": {"type": "string"},
         "summary": {"type": "string"},
         "assumptions": {"type": "array", "items": {"type": "string"}},
+        "assembly_requirements": {"type": "array", "items": {"type": "string"}},
         "expected_size_mm": {
             "type": "object",
             "properties": {axis: {"type": "number"} for axis in "xyz"},
@@ -31,6 +32,7 @@ DESIGN_SCHEMA = {
         "title",
         "summary",
         "assumptions",
+        "assembly_requirements",
         "expected_size_mm",
         "part_count",
         "code",
@@ -68,7 +70,7 @@ class OpenAIClient:
         ids = [m["id"] for m in data if isinstance(m, dict) and isinstance(m.get("id"), str)]
         return [i for i in ids if _TEXT_MODEL.search(i) and not _OTHER_MODEL.search(i)]
 
-    def design(self, model, instructions, messages):
+    def design(self, model, instructions, messages, record_usage=None):
         reply = self._request(
             "POST",
             "/responses",
@@ -88,6 +90,8 @@ class OpenAIClient:
                 },
             },
         )
+        if record_usage:
+            record_usage(reply.get("model") or model, reply.get("usage"))
         return parse_design(reply)
 
     def transcribe(self, audio, mime_type):
@@ -162,12 +166,15 @@ def parse_design(reply):
             "status": design["status"],
             "question": str(design["question"]).strip(),
             "title": str(design["title"]).strip()[:80] or "Untitled part",
-            "summary": str(design["summary"]).strip(),
+            "summary": design["summary"].strip(),
             "assumptions": [str(a) for a in design["assumptions"]],
+            "assembly_requirements": [item.strip() for item in design["assembly_requirements"] if item.strip()],
             "expected_size": [float(size[axis]) for axis in "xyz"],
             "part_count": int(design["part_count"]),
             "code": str(design["code"]),
         }
-    except (ValueError, KeyError, TypeError):
+        if parsed["status"] == "ready" and not parsed["summary"]:
+            raise ValueError("A ready design requires a description")
+    except (ValueError, KeyError, TypeError, AttributeError):
         raise OpenAIError("The model's answer was not in the expected format. Try again.") from None
     return parsed

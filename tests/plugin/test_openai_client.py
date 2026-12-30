@@ -11,6 +11,7 @@ DESIGN = {
     "title": "Box",
     "summary": "A box.",
     "assumptions": ["Walls are 2 mm"],
+    "assembly_requirements": [],
     "expected_size_mm": {"x": 10, "y": 20, "z": 30},
     "part_count": 1,
     "code": "cube([10,20,30]);",
@@ -69,8 +70,17 @@ def test_refusal_and_cut_off_answers():
     )
     with pytest.raises(OpenAIError, match="declined"):
         c.design("m", "", [])
-    c, _ = client(body={"status": "incomplete", "output": []})
+    usage = {"input_tokens": 9, "output_tokens": 16}
+    c, _ = client(body={"status": "incomplete", "output": [], "usage": usage})
+    recorded = []
     with pytest.raises(OpenAIError, match="cut off"):
+        c.design("m", "", [], lambda model, counts: recorded.append((model, counts)))
+    assert recorded == [("m", usage)]
+
+
+def test_ready_design_requires_an_updated_description():
+    c, _ = client(body=message(json.dumps({**DESIGN, "summary": " "})))
+    with pytest.raises(OpenAIError, match="expected format"):
         c.design("m", "", [])
 
 

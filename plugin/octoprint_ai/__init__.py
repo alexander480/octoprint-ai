@@ -13,6 +13,7 @@ from . import pipeline, scad
 from .jobs import Busy, Jobs
 from .openai_client import DEFAULT_BASE_URL, OpenAIClient, OpenAIError
 from .store import NotFound, Store
+from .usage import GenerationUsage
 from .worker_client import BuildFailed, WorkerClient, WorkerUnavailable
 
 MAX_PROMPT_CHARS = 4000
@@ -186,7 +187,9 @@ class OctoPrintAIPlugin(
 
     @staticmethod
     def _with_parameters(version):
-        return {**version, "parameters": scad.read_parameters(version["code"])}
+        scale = version.get("scale_percent", 100)
+        source = scad.unscaled_code(version["code"], scale)
+        return {**version, "scale_percent": scale, "parameters": scad.read_parameters(source)}
 
     # Setup
 
@@ -266,19 +269,44 @@ class OctoPrintAIPlugin(
 
         project_id = data.get("project")
         base = self._store.version(project_id, int(data["version"])) if project_id else None
+        scale = base.get("scale_percent", 100) if base else 100
+        allow_assembly = data.get("allow_assembly") is True
+        source = scad.unscaled_code(base["code"], scale) if base else None
         client = self._openai()
         printer = self._printer_limits()
         instructions = self._filled_prompt(printer)
-        message = pipeline.first_message(prompt, clarifications, base and base["code"])
+        instructions += (
+            "\nDescribe the final design in summary for every answer and repair. "
+            "List required hardware, adhesives, and assembly steps in assembly_requirements. "
+            "Prefer a single part or print-in-place mechanism."
+        )
+        instructions += (
+            "\nThe user permits assembly for this request."
+            if allow_assembly
+            else "\nAssembly is disabled. Ask before requiring hardware, glue, or assembly."
+        )
+        if scale != 100:
+            instructions += (
+                f"\nThe app uniformly scales your source to {scale:g}% after generation. "
+                "Account for that scale when the user specifies final dimensions. "
+                "Report expected_size_mm before scaling."
+            )
+        message = pipeline.first_message(prompt, clarifications, source)
+        usage = GenerationUsage()
+
+        def build(code, size, parts):
+            return self._worker.build(
+                scad.scaled_code(code, scale), printer["bed"],
+                [dimension * scale / 100 for dimension in size], parts,
+            )
 
         def work(progress, begin_save):
             result = pipeline.generate(
-                ask=lambda messages: client.design(model, instructions, messages),
-                build=lambda code, size, parts: self._worker.build(
-                    code, printer["bed"], size, parts
-                ),
+                ask=lambda messages: client.design(model, instructions, messages, usage.record),
+                build=build,
                 message=message,
                 progress=progress,
+                allow_assembly=allow_assembly,
             )
             if "question" in result:
                 return result
@@ -286,13 +314,16 @@ class OctoPrintAIPlugin(
             begin_save()
             saved, number = self._store.add_version(
                 stl=result["stl"],
-                code=design["code"],
+                code=scad.scaled_code(design["code"], scale),
                 report=result["report"],
                 prompt=prompt,
                 details={
                     "title": design["title"],
                     "summary": design["summary"],
                     "assumptions": design["assumptions"],
+                    "assembly_requirements": design["assembly_requirements"],
+                    "usage": usage.summary(),
+                    "scale_percent": scale,
                     "part_count": design["part_count"],
                     "model": model,
                     "attempts": result["attempts"],
@@ -303,31 +334,50 @@ class OctoPrintAIPlugin(
             )
             return {"project": saved, "version": number}
 
-        return {"job": self._jobs.start(work)}
+        return {"job": self._jobs.start(work, usage.summary)}
 
     @route("/projects/<project_id>/versions/<int:number>/parameters", methods=["POST"])
     @_api(USE)
     def change_sizes(self, project_id, number):
-        values = _body().get("values")
+        data = _body()
+        values = data.get("values", {})
+        if not isinstance(values, dict):
+            raise UserError("Sizes must be a JSON object.")
         base = self._store.version(project_id, number)
-        code = scad.change_parameters(base["code"], values)
+        old_scale = base.get("scale_percent", 100)
+        scale = scad.scale_percent(data.get("scale_percent", old_scale))
+        if not values and scale == old_scale:
+            raise UserError("Change a size or the overall scale before rebuilding.")
+        source = scad.unscaled_code(base["code"], old_scale)
+        if values:
+            source = scad.change_parameters(source, values)
+        code = scad.scaled_code(source, scale)
         printer = self._printer_limits()
 
         def work(progress, begin_save):
             progress("Rebuilding with the new sizes")
             stl, report = self._worker.build(code, printer["bed"], None, base["part_count"])
-            changed = ", ".join(f"{name} = {float(value):g}" for name, value in values.items())
+            changes = [f"{name} = {float(value):g}" for name, value in values.items()]
+            if scale != old_scale:
+                changes.append(f"overall scale = {scale:g}%")
             begin_save()
             _, new_number = self._store.add_version(
                 stl=stl,
                 code=code,
                 report=report,
-                prompt=f"Changed sizes: {changed}",
+                prompt="Changed sizes: " + ", ".join(changes),
                 details={
                     key: base[key]
-                    for key in ("title", "summary", "assumptions", "part_count", "model")
+                    for key in ("title", "assumptions", "part_count", "model")
                 }
-                | {"attempts": 1, "source": "sizes", "based_on": number},
+                | {
+                    "summary": "Dimensions adjusted locally. The preview shows the rebuilt part’s measurements.",
+                    "assembly_requirements": base.get("assembly_requirements"),
+                    "scale_percent": scale,
+                    "attempts": 1,
+                    "source": "sizes",
+                    "based_on": number,
+                },
                 project_id=project_id,
             )
             return {"project": project_id, "version": new_number}

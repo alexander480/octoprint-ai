@@ -8,6 +8,7 @@
 }
 
 .aip h2 { font-size: 22px; line-height: 1.25; margin: 0 0 4px; }
+.aip h2 label { font: inherit; margin: 0; }
 .aip h3 { font-size: 15px; line-height: 1.3; margin: 20px 0 6px; }
 .aip h3 label { font: inherit; margin: 0; }
 .aip p { max-width: 70ch; }
@@ -26,8 +27,13 @@
 .aip-examples .btn-link, .aip-recent .btn-link { padding: 2px 0; text-align: left; white-space: normal; }
 .aip-recent ul { list-style: none; margin: 0; }
 
-.aip-model { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.aip-compose { margin-top: 16px; }
+.aip-compose-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 190px); gap: 12px; }
+.aip-model { display: grid; align-content: start; gap: 4px; min-width: 0; }
 .aip-model label, .aip-model select, .aip-model input { margin: 0; }
+.aip-model select, .aip-model input { box-sizing: border-box; width: 100%; }
+.aip-assembly ul { margin-bottom: 0; }
+.aip-assembly-choice { margin: 6px 0 10px; }
 
 .aip-question { border-left: 4px solid var(--aip-dimension); padding: 2px 0 2px 14px; margin: 16px 0; }
 .aip-question label { font-size: 16px; line-height: 1.4; }
@@ -47,11 +53,13 @@
 .aip-versions { display: flex; flex-wrap: wrap; gap: 6px; }
 .aip-made-from { margin: 8px 0 0; overflow-wrap: anywhere; }
 
-.aip-sizes { display: grid; grid-template-columns: 1fr 96px; gap: 6px 12px; align-items: center; margin-bottom: 10px; }
-.aip-sizes label { margin: 0; }
-.aip-sizes small { display: block; }
-.aip-sizes input { box-sizing: border-box; width: 100%; height: 30px; margin: 0; text-align: right; }
-.aip-sizes input.aip-changed { border-color: var(--aip-dimension); box-shadow: inset 0 0 0 1px var(--aip-dimension); }
+.aip-size-group { border: 1px solid var(--aip-line); border-radius: 4px; padding: 0 12px 10px; margin: 8px 0 12px; }
+.aip-size-group legend { width: auto; padding: 0 6px; margin: 0; border: 0; font-size: 14px; font-weight: 600; line-height: 2; }
+.aip-size-row { display: grid; grid-template-columns: minmax(95px, 1fr) minmax(65px, 1.4fr) 88px; gap: 8px 12px; align-items: center; margin: 4px 0; }
+.aip-size-row label { margin: 0; overflow-wrap: anywhere; }
+.aip-size-row input { box-sizing: border-box; width: 100%; min-width: 0; height: 30px; margin: 0; text-align: right; }
+.aip-size-row input[type="range"] { accent-color: var(--aip-dimension); }
+.aip-size-row input.aip-changed { border-color: var(--aip-dimension); box-shadow: inset 0 0 0 1px var(--aip-dimension); }
 
 .aip-checks { list-style: none; margin: 0; }
 .aip-checks li { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--aip-line); }
@@ -63,10 +71,10 @@
 
 .aip-approve { margin-top: 20px; }
 
-@container (min-width: 780px) {
-    .aip-work:has(.aip-panel) { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; align-items: start; }
-    .aip-work:has(.aip-panel) .aip-stage { position: sticky; top: 50px; height: min(600px, 75vh); }
-    .aip-panel { margin-top: 0; }
+@container (max-width: 450px) {
+    .aip-compose-row { grid-template-columns: 1fr; gap: 0; }
+    .aip-size-row { grid-template-columns: minmax(0, 1fr) 76px; }
+    .aip-size-row label { grid-column: 1 / -1; }
 }
 
 .aip-settings .aip-prompt-text { box-sizing: border-box; width: 100%; font-family: monospace; font-size: 12px; line-height: 1.5; }
