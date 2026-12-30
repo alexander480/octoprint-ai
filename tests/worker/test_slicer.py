@@ -52,6 +52,31 @@ def test_worker_checks_overrides_independently():
         slicer.slice_model(ENDER, {"start_gcode": "ignored"}, cube())
 
 
+def test_supports_and_fan_commands_follow_the_import_controls():
+    stem = trimesh.creation.box([8, 8, 12])
+    cap = trimesh.creation.box([40, 8, 3])
+    cap.apply_translation([0, 0, 7.5])
+    overhang = trimesh.util.concatenate([stem, cap]).export(file_type="stl")
+    settings = dict(support_material="1", support_material_style="organic",
+                    support_material_buildplate_only="0", cooling="1", fan_always_on="1",
+                    min_fan_speed="100", max_fan_speed="100", disable_fan_first_layers="1",
+                    full_fan_speed_layer="4", first_layer_temperature="220", first_layer_bed_temperature="65")
+    code = slicer.slice_model(ENDER, settings, overhang)
+    assert b";TYPE:Support material" in code
+    assert b"M109 S220" in code and b"M190 S65" in code
+    layers = code.split(b";LAYER_CHANGE")
+    # PrusaSlicer writes each fan command immediately before the new layer marker.
+    assert layers[0].rstrip().endswith(b"M107")
+    assert layers[1].rstrip().endswith(b"M106 S84.15")
+    assert layers[2].rstrip().endswith(b"M106 S170.85")
+    assert layers[3].rstrip().endswith(b"M106 S255")
+    settings.update(support_material="0", cooling="0", fan_always_on="0", min_fan_speed="0",
+                    max_fan_speed="0", bridge_fan_speed="0", enable_dynamic_fan_speeds="0")
+    off = slicer.slice_model(ENDER, settings, overhang)
+    assert b";TYPE:Support material" not in off
+    assert b"\nM106 S" not in off
+
+
 def test_filament_specific_retraction_is_resolved():
     selected = dict(printer="FLSun QQS Pro", quality="0.20mm QUALITY @FLSUN", filament="Generic PLA @FLSUN")
     preset = slicer.configuration(selected)

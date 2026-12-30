@@ -60,6 +60,27 @@
         <p class="muted">Import Cura (.curaprofile), PrusaSlicer (.ini) or OrcaSlicer (.json) settings onto this preset. Switching presets resets unsaved changes.</p>
         <p class="alert alert-success" role="status" data-bind="visible: notice, text: notice"></p>
         <details data-bind="visible: skipped"><summary>Skipped settings</summary><p data-bind="text: skipped"></p></details>
+        <!-- ko if: cura().length -->
+        <div class="aips-review">
+            <p data-bind="text: curaSummary().missing, visible: curaSummary().missing"></p>
+            <p data-bind="text: curaSummary().base, visible: curaSummary().base"></p>
+            <details>
+                <summary data-bind="text: curaSummary().title"></summary>
+                <p>Original values at import. Unlisted controls use the selected printer preset.</p>
+                <table class="table table-condensed">
+                    <thead><tr><th>Cura source</th><th>Value</th><th>Slicer control</th></tr></thead>
+                    <tbody data-bind="foreach: cura">
+                        <tr data-bind="css: {warning: !targets.length}">
+                            <td><span data-bind="text: key"></span><small data-bind="visible: inherited"> · base</small></td>
+                            <td data-bind="text: value"></td>
+                            <td><span data-bind="text: $root.curaTargets($data) || 'Skipped'"></span>
+                                <small data-bind="text: note, visible: note"></small></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </details>
+        </div>
+        <!-- /ko -->
         <div class="aips-row aips-tools">
             <div class="btn-group">
                 <button class="btn" data-bind="css: {active: !advanced() && !search()}, click: () => { search(''); advanced(false); }">Quick</button>
@@ -74,7 +95,9 @@
             <div data-bind="foreach: items">
                 <div class="aips-setting" data-bind="css: {'aips-changed': changed}">
                     <label>
-                        <span data-bind="text: label"></span>
+                        <span><span data-bind="text: label"></span>
+                            <small class="muted" aria-hidden="true" data-bind="visible: origin, text: origin"></small>
+                        </span>
                         <!-- ko if: options -->
                         <select data-bind="options: options, value: value"></select>
                         <!-- /ko -->

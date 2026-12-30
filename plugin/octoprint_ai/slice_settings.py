@@ -14,6 +14,10 @@ group = "Quality"
 field("layer_height", "Layer height", "mm", 0.04, 0.8, quick=True)
 field("first_layer_height", "First layer height", "mm", 0.04, 0.8)
 field("extrusion_width", "Line width", "mm", 0.15, 1.5)
+for key, label in [("external_perimeter", "Outer wall"), ("perimeter", "Inner wall"),
+                   ("infill", "Infill"), ("solid_infill", "Solid infill"), ("top_infill", "Top surface"),
+                   ("support_material", "Support"), ("first_layer", "First layer")]:
+    field(key + "_extrusion_width", label + " line width", "mm", 0, 1.5)
 field("elefant_foot_compensation", "Elephant foot compensation", "mm", 0, 1)
 field("xy_size_compensation", "Horizontal expansion", "mm", -2, 2)
 field("resolution", "Path resolution", "mm", 0, 1)
@@ -22,6 +26,11 @@ group = "Walls and surfaces"
 field("perimeters", "Wall lines", "", 1, 20, integer=True, quick=True)
 field("top_solid_layers", "Top layers", "", 0, 40, integer=True)
 field("bottom_solid_layers", "Bottom layers", "", 0, 40, integer=True)
+field("top_solid_min_thickness", "Minimum top thickness", "mm", 0, 10)
+field("bottom_solid_min_thickness", "Minimum bottom thickness", "mm", 0, 10)
+field("thin_walls", "Detect thin walls")
+field("top_fill_pattern", "Top surface pattern", options=["rectilinear", "monotonic", "concentric", "monotoniclines"])
+field("bottom_fill_pattern", "Bottom surface pattern", options=["rectilinear", "monotonic", "concentric", "monotoniclines"])
 field("seam_position", "Seam position", options=["aligned", "nearest", "random", "rear"])
 field("perimeter_generator", "Wall generator", options=["arachne", "classic"])
 field("external_perimeters_first", "Outer wall first")
@@ -52,37 +61,66 @@ group = "Speed"
 for key, label in [("perimeter", "Walls"), ("external_perimeter", "Outer walls"),
                    ("infill", "Infill"), ("solid_infill", "Solid infill"), ("top_solid_infill", "Top surface"),
                    ("first_layer", "First layer"), ("bridge", "Bridges"), ("travel", "Travel"),
-                   ("support_material", "Supports")]:
+                   ("support_material", "Supports"), ("support_material_interface", "Support interface"),
+                   ("small_perimeter", "Small walls")]:
     field(key + "_speed", label, "mm/s", 1, 350, quick=key == "perimeter")
 field("default_acceleration", "Acceleration (0 uses firmware)", "mm/s²", 0, 5000, integer=True)
+field("travel_speed_z", "Vertical travel", "mm/s", 0, 50)
+for key, label in [("external_perimeter", "Outer wall"), ("perimeter", "Wall"), ("infill", "Infill"),
+                   ("solid_infill", "Solid infill"), ("travel", "Travel"), ("first_layer", "First layer")]:
+    field(key + "_acceleration", label + " acceleration", "mm/s²", 0, 5000, integer=True)
 
 group = "Travel"
 field("retract_length", "Retraction", "mm", 0, 12)
 field("retract_speed", "Retract speed", "mm/s", 1, 100)
+field("deretract_speed", "Prime speed (0 uses retract speed)", "mm/s", 0, 100)
 field("retract_before_travel", "Minimum travel for retraction", "mm", 0, 50)
 field("retract_lift", "Z hop", "mm", 0, 5)
 field("retract_layer_change", "Retract on layer change")
 field("wipe", "Wipe while retracting")
 field("avoid_crossing_perimeters", "Avoid crossing walls")
+field("only_retract_when_crossing_perimeters", "Retract only when crossing walls")
 
 group = "Cooling"
-field("cooling", "Automatic cooling")
+field("cooling", "Automatic cooling", quick=True)
 field("fan_always_on", "Keep fan on after first layers")
 field("disable_fan_first_layers", "Initial layers without fan", "", 0, 50, integer=True)
-field("min_fan_speed", "Minimum fan", "%", 0, 100, integer=True)
-field("max_fan_speed", "Maximum fan", "%", 0, 100, integer=True)
+field("full_fan_speed_layer", "Full fan at layer (0 disables ramp)", "", 0, 1000, integer=True)
+field("min_fan_speed", "Regular fan speed", "%", 0, 100, integer=True, quick=True)
+field("max_fan_speed", "Maximum fan speed", "%", 0, 100, integer=True, quick=True)
 field("bridge_fan_speed", "Bridge fan", "%", 0, 100, integer=True)
-field("slowdown_below_layer_time", "Slow down below", "s", 0, 120, integer=True)
+field("enable_dynamic_fan_speeds", "Adjust fan for overhangs")
+field("fan_below_layer_time", "Increase fan below layer time", "s", 0, 600, integer=True)
+field("slowdown_below_layer_time", "Slow down below", "s", 0, 600, integer=True)
 field("min_print_speed", "Minimum print speed", "mm/s", 1, 100)
 
 group = "Support"
 field("support_material", "Generate supports", quick=True)
-field("support_material_buildplate_only", "From build plate only")
-field("support_material_style", "Support style", options=["grid", "snug", "organic"])
+field("support_material_auto", "Detect overhangs automatically")
+field("support_material_buildplate_only", "From build plate only", quick=True)
+field("support_material_style", "Support style (organic = tree)", options=["grid", "snug", "organic"], quick=True)
+field("support_material_pattern", "Support pattern", options=["rectilinear", "rectilinear-grid", "honeycomb"])
+field("support_material_with_sheath", "Support wall")
+field("support_material_angle", "Support pattern angle", "°", 0, 360, integer=True)
+field("dont_support_bridges", "Skip supports under bridges")
 field("support_material_threshold", "Overhang angle from horizontal (0 auto)", "°", 0, 90, integer=True)
-field("support_material_spacing", "Support spacing", "mm", 0.2, 15)
-field("support_material_contact_distance", "Contact gap", "mm", 0, 1)
-field("support_material_interface_layers", "Interface layers", "", 0, 15, integer=True)
+field("support_material_spacing", "Support line gap", "mm", 0, 100)
+field("support_material_xy_spacing", "Support X/Y distance", "mm", 0, 10)
+field("support_material_contact_distance", "Top contact gap", "mm", 0, 2)
+field("support_material_bottom_contact_distance", "Bottom contact gap (0 uses top)", "mm", 0, 2)
+field("support_material_interface_layers", "Roof interface layers", "", 0, 50, integer=True)
+field("support_material_bottom_interface_layers", "Floor interface layers (−1 uses roof)", "", -1, 50, integer=True)
+field("support_material_interface_spacing", "Interface line gap", "mm", 0, 100)
+field("support_material_interface_pattern", "Interface pattern", options=["auto", "rectilinear", "concentric"])
+
+group = "Tree supports"
+field("support_tree_angle", "Maximum branch angle", "°", 0, 85, integer=True)
+field("support_tree_angle_slow", "Preferred branch angle", "°", 0, 85, integer=True)
+field("support_tree_branch_distance", "Branch distance", "mm", 0.1, 20)
+field("support_tree_branch_diameter", "Branch diameter", "mm", 0.1, 20)
+field("support_tree_branch_diameter_angle", "Branch diameter angle", "°", 0, 30, integer=True)
+field("support_tree_tip_diameter", "Tip diameter", "mm", 0.1, 10)
+field("support_tree_top_rate", "Tip density", "%", 1, 100)
 
 group = "Build plate adhesion"
 field("brim_width", "Brim width (0 off)", "mm", 0, 30, quick=True)
@@ -90,7 +128,9 @@ field("brim_separation", "Brim gap", "mm", 0, 2)
 field("skirts", "Skirt loops", "", 0, 20, integer=True)
 field("skirt_distance", "Skirt distance", "mm", 0, 30)
 field("skirt_height", "Skirt layers", "", 1, 20, integer=True)
-field("raft_layers", "Raft layers", "", 0, 10, integer=True)
+field("raft_layers", "Raft layers", "", 0, 20, integer=True)
+field("raft_contact_distance", "Raft air gap", "mm", 0, 2)
+field("raft_expansion", "Raft margin", "mm", 0, 50)
 
 BY_KEY = {spec["key"]: spec for spec in FIELDS}
 
@@ -108,9 +148,10 @@ def validate_value(spec, value):
     return int(value) if spec["integer"] else value
 
 
-PERCENT = {"fill_density", "infill_overlap"}
+PERCENT = {"fill_density", "infill_overlap", "support_tree_top_rate"}
 RELATIVE = {"first_layer_height", "first_layer_speed", "external_perimeter_speed", "solid_infill_speed",
-            "top_solid_infill_speed", "extrusion_width"}
+            "top_solid_infill_speed", "support_material_xy_spacing", "small_perimeter_speed",
+            "support_material_interface_speed"} | {key for key in BY_KEY if key.endswith("extrusion_width")}
 
 
 def validate(overrides, defaults, partial=False):

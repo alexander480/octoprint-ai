@@ -432,8 +432,11 @@ class OctoPrintAIPlugin(
     @_api(USE)
     @Permissions.SLICE.require(403)
     def slicer_import(self):
-        defaults = self._worker.slicer("defaults", self._selection(flask.request.args))
-        return import_profile(flask.request.get_data(), defaults["settings"])
+        selection = self._selection(flask.request.args)
+        defaults = self._worker.slicer("defaults", selection)
+        return import_profile(flask.request.get_data(), defaults["settings"] | {
+            "nozzle_diameter": defaults["nozzle"]
+        }, selection)
 
     @route("/slicer/profiles", methods=["POST"])
     @_api(USE)
@@ -446,7 +449,7 @@ class OctoPrintAIPlugin(
             "nozzle_diameter": defaults["nozzle"]
         })
         return self._profiles.save(current_user.get_id(), _text(data, "id", 32, required=False),
-                                   _text(data, "name", 80), selection, settings)
+                                   _text(data, "name", 80), selection, settings, data.get("cura"))
 
     @route("/slicer/profiles/<identifier>", methods=["DELETE"])
     @_api(USE)

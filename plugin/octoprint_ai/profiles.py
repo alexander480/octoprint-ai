@@ -9,28 +9,11 @@ import uuid
 import zipfile
 import zlib
 
+from .cura import CuraImport, matching_base
 from .slice_settings import BY_KEY, validate
 from .store import _read_json, _write_json, NotFound
 
 MAX_IMPORT = 1024 * 1024
-CURA = {
-    "layer_height_0": "first_layer_height", "line_width": "extrusion_width",
-    "wall_line_count": "perimeters", "top_layers": "top_solid_layers", "bottom_layers": "bottom_solid_layers",
-    "infill_sparse_density": "fill_density", "infill_pattern": "fill_pattern",
-    "infill_overlap": "infill_overlap", "material_print_temperature": "temperature",
-    "material_print_temperature_layer_0": "first_layer_temperature",
-    "material_bed_temperature": "bed_temperature", "material_bed_temperature_layer_0": "first_layer_bed_temperature",
-    "material_flow": "extrusion_multiplier", "material_diameter": "filament_diameter",
-    "speed_print": "perimeter_speed", "speed_wall": "perimeter_speed", "speed_wall_0": "external_perimeter_speed",
-    "speed_infill": "infill_speed", "speed_layer_0": "first_layer_speed", "speed_travel": "travel_speed",
-    "speed_support": "support_material_speed", "retraction_amount": "retract_length",
-    "retraction_speed": "retract_speed", "retraction_min_travel": "retract_before_travel",
-    "retraction_hop": "retract_lift", "support_enable": "support_material",
-    "support_angle": "support_material_threshold", "support_z_distance": "support_material_contact_distance",
-    "cool_fan_speed_min": "min_fan_speed", "cool_fan_speed_max": "max_fan_speed",
-    "cool_min_layer_time": "slowdown_below_layer_time", "skirt_line_count": "skirts",
-    "skirt_gap": "skirt_distance", "ironing_enabled": "ironing", "brim_gap": "brim_separation",
-}
 ORCA = {
     "initial_layer_print_height": "first_layer_height", "wall_loops": "perimeters",
     "top_shell_layers": "top_solid_layers", "bottom_shell_layers": "bottom_solid_layers",
@@ -49,19 +32,21 @@ def _parse(raw):
     text = raw.decode("utf-8-sig").strip()
     if text.startswith("{"):
         data = json.loads(text)
-        return data.get("name"), data, ORCA
+        return data.get("name"), data, ORCA, None
     config = configparser.ConfigParser(interpolation=None, strict=False)
     if not text.startswith("["):
         text = "[process]\n" + text
     config.read_string(text)
     if config.has_section("values"):
-        return config.get("general", "name", fallback=None), dict(config["values"]), CURA
+        info = {k: config.get("metadata", k, fallback="") for k in ("position", "quality_type", "setting_version")}
+        info["definition"] = config.get("general", "definition", fallback="")
+        return config.get("general", "name", fallback=None), dict(config["values"]), {}, info
     if len(config.sections()) != 1:
         raise ValueError("Export one profile at a time.")
-    return None, dict(config[config.sections()[0]]), {}
+    return None, dict(config[config.sections()[0]]), {}, None
 
 
-def import_profile(raw, defaults):
+def import_profile(raw, defaults, selection=None):
     if len(raw) > MAX_IMPORT:
         raise ValueError("Import a profile smaller than 1 MB.")
     try:
@@ -76,18 +61,32 @@ def import_profile(raw, defaults):
     except (UnicodeError, configparser.Error, json.JSONDecodeError, zipfile.BadZipFile, RuntimeError,
             zlib.error, EOFError):
         raise ValueError("Choose a Cura profile, PrusaSlicer INI, or OrcaSlicer process JSON.") from None
+    if any(info is not None for _, _, _, info in sections):
+        if not all(info is not None and info["position"] in ("", "0") for _, _, _, info in sections):
+            raise ValueError("Choose a single-extruder Cura profile.")
+        # The extruder overrides the machine irrespective of ZIP member order.
+        sections.sort(key=lambda section: bool(section[3]["position"]))
+        changes = {}
+        name = ""
+        for title, values, _, info in sections:
+            name = name or (title or "")[:80]
+            changes.update(values)
+        if len(changes) > 1400 or any(len(key) > 160 for key in changes):
+            raise ValueError("Choose one Cura print profile.")
+        metadata = sections[0][3]
+        result = CuraImport(changes, defaults, matching_base(metadata, selection or {}),
+                            metadata["definition"].startswith("creality")).translate()
+        if not result["overrides"]:
+            raise ValueError("No applicable Cura settings. Check the exported profile for explicit process values.")
+        return {"name": name, **result}
+
     overrides = {}
     skipped = set()
     name = ""
-    cura = {}
-    for title, values, aliases in sections:
-        if aliases is CURA:
-            cura.update(values)
+    for title, values, aliases, _ in sections:
         if isinstance(title, str) and title:
             name = title[:80]
         for source, raw_value in values.items():
-            if aliases is CURA and source in {"adhesion_type", "retraction_enable", "support_type"}:
-                continue
             key = aliases.get(source, source)
             if key not in BY_KEY or key not in defaults:
                 skipped.add(source)
@@ -96,10 +95,6 @@ def import_profile(raw, defaults):
                 raw_value = raw_value[0]
             value = str(raw_value).strip()
             try:
-                if source == "material_flow":
-                    value = str(float(value) / 100)
-                if source == "support_angle":
-                    value = str(90 - float(value))
                 if key == "fill_pattern":
                     value = {"lines": "rectilinear", "trihexagon": "stars"}.get(value, value)
                 if value.lower() in ("true", "false"):
@@ -107,34 +102,23 @@ def import_profile(raw, defaults):
                 overrides.update(validate({key: value}, defaults, partial=True))
             except ValueError:
                 skipped.add(source)
-    # Cura splits settings across printer and extruder files. Resolve switches last.
-    if "adhesion_type" in cura:
-        adhesion = cura["adhesion_type"]
-        if adhesion in ("brim", "skirt", "none"):
-            overrides["raft_layers"] = "0"
-            if adhesion != "brim":
-                overrides["brim_width"] = "0"
-            elif "brim_width" not in overrides:
-                overrides["brim_width"] = "8"
-            if adhesion != "skirt":
-                overrides["skirts"] = "0"
-            else:
-                overrides.setdefault("skirts", "1")
-        else:
-            skipped.add("adhesion_type")
-    if "retraction_enable" in cura:
-        if cura["retraction_enable"].lower() == "false":
-            overrides["retract_length"] = "0"
-        elif cura["retraction_enable"].lower() != "true":
-            skipped.add("retraction_enable")
-    if "support_type" in cura:
-        if cura["support_type"] in ("buildplate", "everywhere"):
-            overrides["support_material_buildplate_only"] = "1" if cura["support_type"] == "buildplate" else "0"
-        else:
-            skipped.add("support_type")
     if not overrides:
         raise ValueError("No compatible settings found. Export a single process profile with explicit values.")
     return {"name": name, "overrides": overrides, "skipped": sorted(skipped)}
+
+
+def checked_report(rows):
+    """Bound display-only metadata. The worker receives validated overrides only."""
+    if not isinstance(rows, list) or len(rows) > 1500:
+        raise ValueError("Invalid import report.")
+    for row in rows:
+        if (not isinstance(row, dict) or set(row) != {"key", "value", "inherited", "targets", "note"}
+                or not all(isinstance(row[k], str) and len(row[k]) <= 160 for k in ("key", "value", "note"))
+                or not isinstance(row["inherited"], bool) or not isinstance(row["targets"], list)
+                or len(row["targets"]) > len(BY_KEY)
+                or any(not isinstance(k, str) or k not in BY_KEY for k in row["targets"])):
+            raise ValueError("Invalid import entry.")
+    return rows
 
 
 class Profiles:
@@ -152,7 +136,7 @@ class Profiles:
         with self.lock:
             return list(self._all().get(user, {}).values())
 
-    def save(self, user, identifier, name, selection, overrides):
+    def save(self, user, identifier, name, selection, overrides, cura=None):
         with self.lock:
             data = self._all()
             profiles = data.setdefault(user, {})
@@ -160,6 +144,8 @@ class Profiles:
                 raise NotFound("That profile is no longer available.")
             identifier = identifier or uuid.uuid4().hex
             profiles[identifier] = dict(id=identifier, name=name, selection=selection, overrides=overrides)
+            if cura:
+                profiles[identifier]["cura"] = checked_report(cura)
             _write_json(self.folder, "slicer.json", data)
             return profiles[identifier]
 

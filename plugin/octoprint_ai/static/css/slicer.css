@@ -22,3 +22,9 @@
 .aips .aips-setting label input { text-align: right; justify-self: end; }
 .aips .aips-setting button { padding: 0; }
 .aips .aips-changed { box-shadow: inset 3px 0 #1792a9; }
+.aips .aips-review { padding: 8px 10px; background: rgba(0,129,160,.065); border-radius: 5px; }
+.aips .aips-review p { margin: 2px 0; }
+.aips .aips-review summary { padding: 5px 0; }
+.aips .aips-review table { table-layout: fixed; margin: 8px 0 0; }
+.aips .aips-review th:nth-child(2) { width: 19%; }
+.aips .aips-review td:last-child small, .aips .aips-setting label span small { display: block; margin: 2px 0 0; font-size: 11px; line-height: 1.3; }

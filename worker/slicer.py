@@ -121,7 +121,7 @@ def preset(printer, quality, filament):
     # Resolve them once so the displayed values and later edits actually apply.
     for key in BY_KEY:
         override = "filament_" + key
-        if (key.startswith("retract_") or key == "wipe") and settings.get(override, "nil") != "nil":
+        if (key.startswith("retract_") or key in ("wipe", "deretract_speed")) and settings.get(override, "nil") != "nil":
             settings[key] = settings[override]
             settings[override] = "nil"
     return settings

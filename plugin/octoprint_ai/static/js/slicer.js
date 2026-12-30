@@ -41,6 +41,24 @@ $(function () {
         self.error = ko.observable("");
         self.notice = ko.observable("");
         self.skipped = ko.observable("");
+        self.cura = ko.observableArray([]);
+        self.curaSummary = ko.pureComputed(() => {
+            const rows = self.cura();
+            const file = rows.filter(row => !row.inherited);
+            const inherited = rows.length - file.length;
+            const missing = [];
+            if (!file.some(row => row.key === "support_enable")) missing.push("support enable");
+            if (!file.some(row => row.key === "support_structure")) missing.push("support style");
+            if (!file.some(row => /^cool_fan_(enabled|speed(_min|_max)?)$/.test(row.key))) missing.push("fan speed");
+            return {
+                title: file.length + " Cura settings in file · " + inherited + " inherited · " +
+                    file.filter(row => !row.targets.length).length + " skipped",
+                missing: missing.length ? "Missing from this export — " + missing.join(", ") +
+                    ". Check the values below before slicing." : "",
+                base: inherited ? "Includes Cura 5.2 Ender-3 Standard defaults for 0.4 mm Generic PLA." : ""
+            };
+        });
+        self.curaTargets = row => row.targets.map(key => specs.find(f => f.key === key)?.label || key).join(", ");
         self.result = ko.observable(null);
         self.busy = ko.pureComputed(() => !!self.loading());
         self.machines = ko.pureComputed(() =>
@@ -82,7 +100,7 @@ $(function () {
             const groups = new Map();
             const query = self.search().trim().toLowerCase();
             for (const field of self.fields()) {
-                const text = [field.group, field.label, field.key].join(" ").toLowerCase();
+                const text = [field.group, field.label, field.key, field.origin()].join(" ").toLowerCase();
                 if (query ? !text.includes(query) : !self.advanced() && !field.quick) continue;
                 const group = self.advanced() || query ? field.group : "Frequently used";
                 if (!groups.has(group)) groups.set(group, []);
@@ -148,6 +166,7 @@ $(function () {
         function clearFields() {
             invalidate();
             self.skipped("");
+            self.cura([]);
             self.fields([]);
         }
         async function loadFields(changes = {}) {
@@ -160,7 +179,12 @@ $(function () {
                 value.subscribe(invalidate);
                 const options = spec.options ? Array.from(new Set([...spec.options, original])) : null;
                 const toggle = !options && spec.min === null;
-                return {...spec, options, toggle, value, original,
+                const origin = ko.pureComputed(() => {
+                    const source = self.cura().find(row => row.targets.includes(spec.key));
+                    if (!source) return "";
+                    return (source.inherited ? "Cura base" : "Cura file") + " · " + source.key;
+                });
+                return {...spec, options, toggle, value, original, origin,
                     changed: ko.pureComputed(() => value() !== original),
                     checked: ko.pureComputed({read: () => value() === "1", write: yes => value(yes ? "1" : "0")})};
             }));
@@ -204,11 +228,12 @@ $(function () {
                 self.material(s.filament);
                 self.quality(s.quality);
                 await loadFields(saved.overrides);
+                self.cura(saved.cura || []);
             });
         };
         self.save = copy => run("Saving…", async () => {
             const saved = await request("/profiles", {...selection(), id: copy ? "" : self.profile(),
-                name: self.name(), overrides: overrides()});
+                name: self.name(), overrides: overrides(), cura: self.cura()});
             self.profiles([...self.profiles().filter(p => p.id !== saved.id), saved]);
             self.profile(saved.id);
             self.name(saved.name);
@@ -241,8 +266,10 @@ $(function () {
                 self.profile(undefined);
                 self.name(data.name || file.name.replace(/\.[^.]+$/, ""));
                 self.fields().forEach(f => f.value(data.overrides[f.key] ?? f.original));
-                self.skipped(data.skipped.join(", "));
-                self.notice("Imported " + Object.keys(data.overrides).length + " settings. Review and save the profile.");
+                self.cura(data.cura || []);
+                self.skipped(data.cura ? "" : data.skipped.join(", "));
+                self.search("");
+                self.notice("Loaded " + Object.keys(data.overrides).length + " slicer settings. Review before saving.");
             });
         };
         self.model.subscribe(invalidate);
